@@ -1,35 +1,20 @@
 {
   "site": {
-    "pageTitle": "Interactive Literature Database",
-    "pageSubtitle": "Journal of the Learning Sciences",
-    "heroHeading": "Database Title",
+    "pageTitle": "Medical Specialty Camp",
+    "pageSubtitle": "Systematic Review Database",
+    "heroHeading": "",
     "submitButtonText": "Submit an Article",
     "submitButtonLink": "https://forms.gle/42GckNJQ4EVMdHDr7"
   },
   "filters": {
     "filter1": {
-      "label": "Theory"
+      "label": "Focus"
     },
     "filter2": {
-      "label": "Method"
-    },
-    "filter3": {
-      "label": "Pedagogy / Instruction"
-    },
-    "filter4": {
       "label": "Population"
     },
-    "filter5": {
-      "label": "Setting"
-    },
-    "filter6": {
-      "label": "Subject / Content Area"
-    },
-    "filter7": {
-      "label": "Technologies"
-    },
-    "filter8": {
-      "label": "Construct"
+    "filter3": {
+      "label": "Outcomes"
     },
     "decadePublished": {
       "label": "Decade Published"
@@ -38,13 +23,14 @@
   },
   "infoFields": {
     "info1": {
-      "label": "Info 1"
+      "label": "Camp Type"
     },
     "info2": {
-      "label": "Info 2"
-    },
+      "label": "Methods"
+    }
+    ,
     "info3": {
-      "label": "Info 3"
+      "label": "Participants"
     }
   },
   "branding": {
