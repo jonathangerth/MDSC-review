@@ -1,43 +1,80 @@
 {
   "site": {
-    "pageTitle": "Medical Specialty Camp",
-    "pageSubtitle": "Systematic Review Database",
-    "heroHeading": "",
-    "submitButtonText": "Submit an Article",
-    "submitButtonLink": "https://forms.gle/42GckNJQ4EVMdHDr7"
+    "pageTitle": "Medical Specialty Camp Literature Database",
+    "pageSubtitle": "An Interactive Database of Research from 2000 - 2025",
+    "submitButtonText": "Suggest a Source",
+    "submitButtonLink": ""
   },
   "filters": {
     "filter1": {
-      "label": "Focus"
+      "label": "Diagnosis",
+      "param": "diagnosis"
     },
     "filter2": {
-      "label": "Population"
+      "label": "Study Type",
+      "param": "study-type"
     },
     "filter3": {
-      "label": "Outcomes"
+      "label": "Camp Type",
+      "param": "camp-type"
     },
-    "decadePublished": {
-      "label": "Decade Published"
+    "filter4": {
+      "label": "# of Days",
+      "param": "days"
+    },
+    "filter5": {
+      "label": "Outcome Category",
+      "param": "outcome"
     }
-
   },
   "infoFields": {
     "info1": {
-      "label": "Camp Type"
+      "label": "Data Collection Timing",
+      "format": "list"
     },
     "info2": {
-      "label": "Methods"
-    }
-    ,
+      "label": "Methods",
+      "format": "list"
+    },
     "info3": {
-      "label": "Participants"
+      "label": "Research Participants",
+      "format": "counts",
+      "nameHeading": "Participant",
+      "countHeading": "#",
+      "countHeadingSpoken": "Number of participants"
+    },
+    "info4": {
+      "label": "Participant Ages"
+    },
+    "info5": {
+      "label": "Camp Location"
+    },
+    "info6": {
+      "label": "Measures"
     }
+  },
+  "badge": {
+    "label": "SeriousFun",
+    "description": "Data collected at a SeriousFun Children's Network camp",
+    "icon": "assets/uploads/seriousfun-mark.png",
+    "iconOnly": true,
+    "filter": false
+  },
+  "filterLayout": "dropdowns",
+  "card": {
+    "fields": ["filter1", "filter2", "filter3", "filter4"],
+    "tags": "filter5",
+    "tagRows": 2
+  },
+  "filterToggles": false,
+  "venueFilter": {
+    "enabled": false
   },
   "branding": {
     "favicon": "assets/uploads/signpost-2.svg"
   },
   "colors": {
-    "primaryAccent": "#8F250C",
-    "secondaryAccent": "#EF8A17"
+    "primaryAccent": "#009ddc",
+    "secondaryAccent": "#0064B9"
   }
 }
