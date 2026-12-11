@@ -1,102 +1,106 @@
-# Literature Review Database Template
+# Medical Specialty Camp Literature Database
 
-The Interactive Literature Review Database Template (ILDT), is an open-source, configurable web tool designed to support scholars’ discovery, exploration, and synthesis of research. The tool enables authors to transform any corpus—such as the full set of Journal of the Learning Sciences (JLS) articles used in our demonstration—into an interactive, filterable database organized around meaningful dimensions, including theoretical frameworks, methodologies, study contexts, pedagogical models, and constructs. Unlike traditional systematic reviews that culminate in static narrative summaries or meta-analytic findings, our approach pairs systematic review methods with a dynamic, publicly accessible database that continues to evolve alongside the literature it represents. We envision this tool as a living & crowdsource-able resource to support newcomers to the field and scaffold more transparent and sustainable review practices.
+A searchable, filterable website of the studies included in a systematic review of research conducted at medical and disability-specialty camps, published 2000–2025.
 
-## BACKGROUND / CONTEXT
+**Live site:** <https://jonathangerth.github.io/MDSC-review/>
 
-At its core, the template is designed as a plug-and-play web repository that requires only two editable files: a single JSON configuration file and a CSV containing the corpus. All functional logic–HTML, CSS, and JavaScript–is encapsulated in the template, allowing authors to customize, deploy, and update their databases without any programming expertise. This philosophy of a lightweight, accessible configuration makes the tool suitable for a wide range of scholars, including those new to literature reviews or who wish to provide transparent, interactive supplements alongside formal publications. By lowering the technical bar, the template supports the creation of living literature reviews that remain relevant and maintainable long after publication.
+The site is a static page published by GitHub Pages straight from the `main` branch. There is no build step: any commit to `main` goes live within a few minutes.
 
-The alpha build of the template has been deployed using an existing corpus aggregated during a systematic review on research conducted by a collaborator on summer camps for youth with disabilities (see Gerth, 2025). This release was used in early usability testing to refine interface features and tagging workflows and demonstrate the cross-disciplinary portability and value for non-LS systematic reviews.
+## Files you will edit
 
-The beta release was used in the deployment in parallel with a systematic review of all JLS publications (see Figure 1, publication in progress). Articles were manually tagged across five dimensions—frameworks, methods, study contexts, pedagogical frameworks, and constructs—using a collaboratively developed review procedure (see Appendix). This implementation sought to demonstrate scalability, stress-test dynamic filtering, and assess the potential to explore longitudinal trends in LS.
+| File | What it controls |
+|---|---|
+| `assets/database.csv` | The articles: one row per study |
+| `assets/config.json` | Page title and subtitle, filter names, detail-field names, colors, favicon |
 
-Considering our aims to develop a tool that was context-agnostic, the first author (an early-career learning sciences researcher and the lead software developer) facilitated a workshop for the other 4 authors (all learning sciences graduate students in their first 2 years of study) where each student was tasked with configuring their own instance of the database (using release version 1.0). Here, each student conducted their own exploratory literature review on a niche topic of their interest to populate a smaller (relative to the JLS article corpus) literature database. This workshop functioned to (1) test for usability and accessibility issues, (2) refine the onboarding materials for clarity, and (3) reveal the limitations of the software across varying levels of user expertise, familiarity with their literature, and disciplinary focus. 
+Everything else (`index.html`, `assets/js/database.js`, `assets/css/database.css`, `assets/vendor/`) is the site code and normally doesn't need to change.
 
-The template renders each literature item as an interactive tile that displays customizable metadata (e.g., title, authors, year) and provides 1-click access to the article. Users can filter, sort, or combine categories across five tagging dimensions—theoretical frameworks, methodological approaches, study contexts, pedagogical frameworks, and constructs—providing multiple avenues of discovery even for those without prior knowledge of relevant keywords.
+## Adding or editing articles
 
-The tool’s architecture includes several features that enhance both usability and transparency:
-* Dynamic, multi-filter navigation: Users can apply multiple filters simultaneously, generating live cross-tabulations of the corpus that reveal patterns across methods, theories, contexts, and constructs.
-* Browseable tag lists with live frequency counts: Rather than requiring users to guess keywords, the interface surfaces all available tags and their relative prevalence, allowing scholars to identify co-occurring concepts or underexplored topic areas.
-* Automatic generation of filters based on corpus structure: The tool infers its filter categories directly from the CSV, ensuring that the interface adapts to the specific needs of any imported corpus.
-* No-code deployment and updating: Authors can revise the CSV to add new publications or modify tags, and the site automatically reflects these changes without requiring technical edits.
-* Flexible extensibility: Although designed with learning sciences corpora in mind, the architecture can be applied to any domain in which literature needs to be sorted, visualized, and explored interactively.
+Edit `assets/database.csv` in Excel, Google Sheets, or directly on GitHub (open the file, click the pencil icon, then **Commit changes**). If you use a spreadsheet program, export as **CSV (UTF-8)** and keep the header row exactly as it is.
 
-Notably, the keyword search functionality was intentionally deprioritized. Existing scholarly databases excel at keyword search, but they do little to scaffold exploration for users who lack prior knowledge of the keywords associated with their area of interest. Instead, the template emphasizes structured discoverability—surfacing the field's conceptual organization in ways that invite browsing, comparison, and curiosity-driven exploration.
+### Columns
 
-## USING THE TEMPLATE
+| Column | Shown as | Notes |
+|---|---|---|
+| `id` | — | For the team's bookkeeping; not displayed |
+| `title` | Card title | Full article title |
+| `authors_abbrev` | Card byline | e.g. `Yan et al.`, `Hill & Sibthorp` |
+| `year` | Card byline | Four-digit year |
+| `venue` | Card byline | Journal name |
+| `abstract` | **Abstract** (expanded card) | The review's summary of the study |
+| `doi_link` | **Access Paper** button | Full URL, e.g. `https://doi.org/10.1177/1074840714520717`. The button only appears when this starts with `http` |
+| `filter1` | **Diagnosis** filter | |
+| `filter2` | **Study Type** filter | |
+| `filter3` | **Camp Type** filter | |
+| `filter4` | **# of Days** filter | |
+| `filter5` | **Outcome Category** filter | |
+| `info1` | Data Collection Timing | Semicolon-separated, e.g. `first day of camp; last day of camp`. Shown as a bulleted list |
+| `info2` | Methods | Semicolon-separated, e.g. `interviews; surveys`. Shown as a bulleted list |
+| `info3` | Research Participants (table) | `Type=n` pairs separated by commas, e.g. `Campers=16, Parent Campers=11`. Shown as a small table with a total. Write `N/A` when a count isn't reported |
+| `info4` | Participant Ages | |
+| `info5` | Camp Location | |
+| `info6` | Measures | |
+| `badge` | SeriousFun smiley on the card | `TRUE` if the data were collected at a SeriousFun Children's Network camp, otherwise `FALSE`. Leave blank only if not yet coded |
 
-This repository provides a plug-and-play web template for sharing a literature review database. All configuration lives in two editable files so non-coders can tailor the page without touching HTML, CSS, or JavaScript:
+Filter columns become checkbox lists. Info columns are shown only when a card is expanded, and empty info cells are skipped.
 
-* `assets/config.json` – Controls the page title, hero text, filter labels, info-field labels, submit button, and favicon.
-* `assets/database.csv` – Holds the article data that drives the filterable card grid.
+### Tagging rules (important at 200+ articles)
 
-Open `database.html` in a browser after editing these files to see your changes instantly.
+Filter options are built from the exact text in the filter columns, so small differences create duplicate options.
 
-### 1. Customize Page Text & Branding
+1. **Separate multiple values with a semicolon:** `campers; siblings`.
+2. **Use the same spelling and capitalization every time.** `surveys`, `Surveys` and `survey` become three separate options. Keep all filter values lowercase.
+3. **Write durations in one format:** `7 days`, not `7-day` or `one week`.
+4. **Check for typos before committing.** A misspelled value appears as its own option with a count of `[1]`. Scanning each filter list for `[1]` entries is a quick way to catch them.
 
-Edit `assets/config.json` in any text editor. Each field is plain English; update the sample values with your own content.
+## Changing labels, colors, or the title
 
-| Path | What it controls |
-|----|----|
-| `site.pageTitle` | Browser tab title and primary hero heading. |
-| `site.pageSubtitle` | Subtitle text displayed below the hero title. |
-| `site.heroHeading` | Fallback hero title used when `site.pageTitle` is omitted. |
-| `site.submitButtonText` | Label inside the optional “add article” button. |
-| `site.submitButtonLink` | URL opened when that button is clicked (leave blank to hide the button). |
-| `filters.filter1.label` | Heading for the first filter column. |
-| `filters.filter2.label` | Heading for the second filter column. |
-| `filters.filter3.label` | Heading for the third filter column. |
-| `filters.filterX.label` | Add more entries (e.g., `filter4`, `filter5`, …) to create additional filter panels. |
-| `infoFields.info1.label` | Heading used in the card details for the first info field. |
-| `infoFields.info2.label` | Heading used in the card details for the second info field. |
-| `infoFields.info3.label` | Heading used in the card details for the third info field. |
-| `branding.favicon` | Path to the favicon shown in the browser tab. |
-| `colors.primaryAccent` | Primary accent used for the hero background and other high-impact elements. |
-| `colors.secondaryAccent` | Secondary accent used for interactive highlights such as toggle sliders and buttons. |
+Edit `assets/config.json`. It must stay valid JSON: keep the quotes and commas as they are, and make sure the last item in each block has no trailing comma.
 
-📝 **Tips**
+- `site.pageTitle` / `site.pageSubtitle`: the page heading and subtitle. Also update the `<title>` and `<meta name="description">` in `index.html`, which are what search engines and link previews show.
+- `filters.filterN.param`: the filter's name in shareable links (e.g. `days` gives `?days=7+days`). Changing it breaks links that were already shared.
+- `filters.filterN.label`: the name of a filter group. Remove a block to hide that filter. Add `filter6` here and a `filter6` column in the CSV to add one.
+- `infoFields.infoN.label`: the name of a detail field. Fields appear in number order. Adding `"format": "list"` to a field shows its semicolon-separated values as a bulleted list. Adding `"format": "counts"` displays its `Type=n` pairs as a table; `nameHeading` and `countHeading` set the column headings, and `countHeadingSpoken` sets what screen readers say for a symbol heading like `#`.
+- `badge`: the marker shown for rows whose `badge` column is `TRUE`. `icon` is the image (currently the SeriousFun smiley, `assets/uploads/seriousfun-mark.png`, cropped from the SeriousFun media-kit logo). With `"iconOnly": true`, cards show just the icon, and `description` becomes its hover text and screen-reader text. The study panel always shows the icon with the description written out. `"filter": false` keeps it off the filter panel.
+- `card`: what article cards show. Cards are for finding and sorting studies, so they only show filter fields. `fields` lists the filters shown as labeled lines (currently Diagnosis, Study Type, Camp Type, # of Days). `tags` is the filter shown as pills (currently Outcome Category), and `tagRows` is how many rows of pills a card has room for; pills that don't fit become "+N more" (optional `maxTags` caps the count too). Every card is the same height: titles get 4 lines and end in "…" if longer (the full title shows on hover, to screen readers, and in the study panel), each field gets one line, and an empty field shows "—". Values matching an active filter are highlighted. Everything else appears in the study panel.
+- `filterLayout`: `"dropdowns"` shows each filter as a dropdown pill in one compact bar, which stays pinned to the top on tablets and desktops. Leave it out for the template's original layout with open filter panels.
+- `filterToggles`: `false` removes the on/off switch beside each filter category, so every filter is always available.
+- `venueFilter.enabled`: `false` hides the built-in journal (Venues) filter. Journal names still show on cards.
+- `colors.primaryAccent`: the header band. It is automatically darkened so the white heading text stays readable.
+- `colors.secondaryAccent`: buttons, links, checked filters and the keyboard focus outline. **It must have at least 4.5:1 contrast against white** (check at <https://webaim.org/resources/contrastchecker/>). The current `#0064B9` is 5.96:1.
+- `branding.favicon`: the browser-tab icon. The current icon is Bootstrap Icons' [`signpost-2`](https://icons.getbootstrap.com/icons/signpost-2/), recolored to the secondary accent.
 
-* Neutral background, text, and surface colors are standardized in the stylesheet so every deployment starts with an accessible baseline palette.
-* When referencing local assets (images, icons, etc.), use paths relative to the project root (for example, `assets/img/my-logo.png`).
-* Omit optional fields by leaving them blank or removing them entirely.
-* Stick with valid JSON — double quotes around keys/values and commas between items.
-* Omit a color entry to fall back to the default palette baked into `assets/css/database.css`.
+## Study details and sharing
 
-### 2. Update the Literature Database
+- Selecting a card opens the study's full details in a side panel (full screen on phones). **Previous** and **Next** step through the studies that match the current filters.
+- **Links reproduce what you see.** Filter choices are stored in the page address, and so is the open study, e.g. `…/MDSC-review/?diagnosis=cancer&days=7+days#study-5`. **Copy link to this view** (under the article count) and **Copy link** (in the panel) copy that address to share.
+- Study links use the CSV `id` column (`#study-5` is the row with `id` 5). Don't reuse or renumber ids, or old links will open the wrong study.
 
-`assets/database.csv` is the only data source the page reads. You can edit it in Excel, Google Sheets, or any CSV-friendly tool. Keep the existing column names so the app can map each column correctly; add more `filter` columns if you introduce additional filters in `config.json`.
+## For developers
 
+- `assets/js/database.js` loads the config and CSV and draws the filters and cards. When it's ready it fires a `litdb:ready` event on `document` and exposes a read-only `window.LitDB` interface: records, the currently filtered records, field labels, and shared formatting helpers.
+- `assets/js/study-detail.js` is the study panel. It uses only `window.LitDB`. `StudyDetail.renderHTML(record)` returns a study's full detail layout for reuse elsewhere.
+- New views (e.g. report export, charts) should follow the same pattern: a separate script that waits for `litdb:ready`, reads through `window.LitDB`, and reuses the shared helpers so values are formatted the same way everywhere.
+
+## Accessibility
+
+The site is built to WCAG 2.2 AA:
+
+- Every control works by keyboard, and a "Skip to articles" link appears on the first Tab.
+- Article titles are buttons that expand the card's details and announce whether they are expanded.
+- Filter categories are labelled groups, and the article count is read out by screen readers whenever filters change.
+- Text and controls meet contrast requirements. The layout reflows down to 320px wide with no sideways scrolling, and content stops widening at 1400px.
+- The site respects the "reduce motion" setting and Windows High Contrast mode.
+
+Filters are dropdown pills. Each pill shows how many options are selected, and the active filters appear as removable chips (e.g. "Diagnosis: cancer ✕") above the articles. That way someone opening a shared link can see what is filtering the list. On tablets and desktops the filter bar stays pinned to the top while scrolling. On phones it scrolls away, and a floating **Filters** button jumps back to it.
+
+## Previewing locally
+
+Because the page loads its data with `fetch`, opening `index.html` directly from the file system won't work. From the repository folder run:
+
+```sh
+python3 -m http.server 8000
 ```
-title,authors_abbrev,year,venue,abstract,doi_link,filter1,filter2,filter3,info1,info2,info3
-```
 
-* Copy this starter template into your spreadsheet (the first row must remain the header above):
-
-```
-"Example Intervention Improves Outcomes","Lee et al.","Journal of Camp Medicine","Brief abstract or summary of the paper.",https://doi.org/10.1234/example,(ind.) emotional outcomes; (ind.) social outcomes,cancer,youth,"Weekend oncology camp","Mixed-method evaluation","45 campers"
-"Peer Mentoring in Specialty Camps","Martinez & Chen","Recreation & Health","Key findings or abstract text.",,"emerging practice","multiple conditions",,"Summer sessions","Qualitative interviews","32 counselors"
-"Technology Toolkit for Remote Camps","Singh et al.","International Journal of eHealth","Optional abstract text goes here.",https://doi.org/10.5678/toolkit,framework / practice,diabetes; autism spectrum disorder,parents,"Virtual camp format","Toolkit description",""
-```
-
-* Each row becomes one card on the page.
-* Use semicolons (e.g., `theory; practice`) inside any filter column to give a paper more than one tag — the filters understand this automatically.
-* Leave optional columns blank when you do not need them; the page hides empty fields for you.
-* The `filter` columns feed the filter panels, and their display names come from `config.json`. Add as many `filterX` columns as you need — the page will create matching panels automatically and fall back to generic labels if no custom name is provided.
-* The three `info` columns populate the expandable details area, each labelled via `config.json`.
-* When you finish editing in Google Sheets, export as **CSV** and replace the existing `assets/database.csv` file.
-
-### 3. Preview Your Changes
-
-1. Open `database.html` in any modern browser.
-2. Confirm the hero text, filters, and card content reflect your updates.
-3. Test the filters and the “Submit an Article” button (if enabled).
-
-### 4. Optional Enhancements
-
-* Swap images in `assets/img/` or add new ones, updating the paths in `config.json` to match.
-* Adjust styling through `assets/css/database.css` if you are comfortable with CSS, but no edits are required for normal usage.
-* Host the page with GitHub Pages or any static-site service once your content is ready.
-
-## Need a Fresh Copy?
-
-Fork this repository (or download the ZIP), adjust `config.json` and `database.csv`, and you have a ready-to-share literature review database tailored to your topic.
+Then open <http://localhost:8000>.
