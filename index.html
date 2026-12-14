@@ -2,89 +2,113 @@
 <html lang="en">
 
 <head>
-
-    <!-- Google tag (gtag.js) -->
-<script async src="https://www.googletagmanager.com/gtag/js?id=G-GB97RX1FGH"></script>
-<script>
-  window.dataLayer = window.dataLayer || [];
-  function gtag(){dataLayer.push(arguments);}
-  gtag('js', new Date());
-
-  gtag('config', 'G-GB97RX1FGH');
-</script>
-
     <meta charset="utf-8">
-    <meta content="width=device-width, initial-scale=1.0" name="viewport">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Medical Specialty Camp Literature Database</title>
-    <meta content="" name="description">
-    <meta content="" name="keywords">
-    <meta charset="UTF-8">
-    <link rel="icon" href="assets/uploads/signpost-split.svg">
+    <meta name="description" content="An interactive, filterable database of research on medical and disability-specialty camps published from 2000 to 2025.">
+    <meta name="theme-color" content="#0064B9">
+    <link rel="icon" type="image/svg+xml" href="assets/uploads/signpost-2.svg">
 
-    <!-- Fonts -->
+    <!-- Fonts: Roboto (body) and League Spartan (headings; free stand-in for SeriousFun's Futura Maxi CG) -->
     <link href="https://fonts.googleapis.com" rel="preconnect">
     <link href="https://fonts.gstatic.com" rel="preconnect" crossorigin>
-    <link
-        href="https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,100;0,300;0,400;0,500;0,700;0,900;1,100;1,300;1,400;1,500;1,700;1,900&family=Poppins:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,100;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900&family=Raleway:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,100;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900&display=swap"
-        rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=League+Spartan:wght@700;800&family=Roboto:ital,wght@0,400;0,500;0,700;1,400&display=swap" rel="stylesheet">
 
     <!-- Vendor CSS Files -->
     <link href="assets/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-    <link href="assets/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-    <link href="assets/vendor/aos/aos.css" rel="stylesheet">
-    <link href="assets/vendor/glightbox/css/glightbox.min.css" rel="stylesheet">
-    <link href="assets/vendor/swiper/swiper-bundle.min.css" rel="stylesheet">
+    <link href="assets/vendor/bootstrap-icons/bootstrap-icons.min.css" rel="stylesheet">
 
     <!-- Database CSS File -->
     <link href="assets/css/database.css" rel="stylesheet">
+    <!-- SeriousFun brand styling for this instance (overrides the template look) -->
+    <link href="assets/css/brand.css" rel="stylesheet">
 
+    <script src="assets/js/database.js" defer></script>
+    <script src="assets/js/study-detail.js" defer></script>
 </head>
 
 <body class="database-page">
-    <main class="main">
-        <!--HERO HEADER SECTION-->
-        <section id="hero" class="database-hero section dark-background" style="position: relative;">
-            <!-- <button
-                class="add-article-btn"
-                type="button"
-            >
-                <i class="bi bi-plus-circle" style="font-size: 1em; margin-right: 0.4em;"></i>
-                <span class="add-article-text">Submit an Article</span>
-            </button> -->
-            <div class="container hero-text">
-                <h1 class="hero-title">Hero Text Title</h1>
-                <p class="hero-subtitle">Hero Subtitle Text</p>
+    <a class="skip-link visually-hidden-focusable" href="#articles-heading">Skip to articles</a>
+
+    <!--HERO HEADER-->
+    <header id="hero" class="database-hero section dark-background">
+        <!-- <button
+            class="add-article-btn"
+            type="button"
+        >
+            <i class="bi bi-plus-circle" aria-hidden="true"></i>
+            <span class="add-article-text">Submit an Article</span>
+        </button> -->
+        <div class="container hero-text">
+            <h1 class="hero-title">Medical Specialty Camp Literature Database</h1>
+            <p class="hero-subtitle">An Interactive Database of Research from 2000 - 2025</p>
+        </div>
+    </header>
+
+    <main id="main" class="main">
+        <noscript>
+            <p class="noscript-message">This database needs JavaScript to load the articles and filters. Please enable JavaScript and reload the page.</p>
+        </noscript>
+
+        <!-- FILTERS -->
+        <section class="filters-section" aria-labelledby="filters-heading">
+            <h2 id="filters-heading" class="visually-hidden">Filters</h2>
+            <div class="filter-bar">
+                <div class="filters" id="filters-panel">
+                    <div class="filter-toggle-list" id="filter-toggle-list" role="group" aria-label="Show or hide filter categories"></div>
+                    <div class="filter-card-grid" id="filter-card-grid"></div>
+                </div>
+                <button id="reset-filters" class="filter-button" type="button">
+                    <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Reset
+                </button>
             </div>
         </section>
 
-        <!-- FILTERS SECTION CONTAINER -->
-        <section class="filters-section">
-            <div class="filter-controls">
-                <button id="toggle-filters" class="filter-button">
-                    Hide Filters <i id="arrow-icon" class="bi bi-arrow-up"> </i>
-                </button>
-                <button id="reset-filters" class="filter-button">
-                    Reset Filters <i class="bi bi-arrow-counterclockwise"></i>
-                </button>
-            </div>
-            <section class="filters">
-                <div class="filter-toggle-list" id="filter-toggle-list" role="group" aria-label="Filter categories"></div>
-                <div class="filter-card-grid" id="filter-card-grid"></div>
-            </section>
-        </section>
-
-        <!-- DATABASE CARDS TABLE -->
-        <section class="database-container">
+        <!-- ARTICLES -->
+        <section class="database-container" aria-labelledby="articles-heading">
             <div class="articles-header">
-                <h2>Articles</h2>
-                <p id="articles-count" class="articles-count" aria-live="polite"></p>
+                <h2 id="articles-heading" tabindex="-1">Articles</h2>
+                <p id="articles-count" class="articles-count" role="status" aria-live="polite"></p>
+                <div class="share-view">
+                    <button type="button" id="copy-view-link" class="link-button">
+                        <i class="bi bi-link-45deg" aria-hidden="true"></i> Copy link to this view
+                    </button>
+                    <p id="share-status" class="share-status" role="status" aria-live="polite"></p>
+                </div>
             </div>
+            <div id="active-filters" class="active-filters" hidden></div>
             <div id="database-cards" class="cards-container"></div>
         </section>
 
-
-        <script src="assets/js/database.js"></script>
+        <button type="button" id="back-to-filters" class="back-to-filters" hidden>
+            <i class="bi bi-funnel" aria-hidden="true"></i> Filters
+        </button>
     </main>
+
+    <!-- STUDY DETAIL PANEL (opened by study-detail.js) -->
+    <dialog id="study-detail" class="study-detail" aria-labelledby="study-detail-title">
+        <div class="study-detail__toolbar">
+            <div class="study-detail__nav">
+                <button type="button" class="study-detail__button" data-study-prev>
+                    <i class="bi bi-chevron-left" aria-hidden="true"></i><span class="study-detail__button-text">Previous</span>
+                </button>
+                <span class="study-detail__position" aria-hidden="true"></span>
+                <button type="button" class="study-detail__button" data-study-next>
+                    <span class="study-detail__button-text">Next</span><i class="bi bi-chevron-right" aria-hidden="true"></i>
+                </button>
+            </div>
+            <div class="study-detail__tools">
+                <button type="button" class="study-detail__button" data-study-copy>
+                    <i class="bi bi-link-45deg" aria-hidden="true"></i><span class="study-detail__button-text">Copy link</span>
+                </button>
+                <button type="button" class="study-detail__button study-detail__close" data-study-close>
+                    <i class="bi bi-x-lg" aria-hidden="true"></i><span class="study-detail__button-text">Close</span>
+                </button>
+            </div>
+        </div>
+        <div class="study-detail__content" tabindex="0" role="region" aria-label="Study details"></div>
+        <p class="study-detail__status visually-hidden" role="status" aria-live="polite"></p>
+    </dialog>
 
 </body>
 

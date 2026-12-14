@@ -7,15 +7,15 @@ const defaultConfig = {
     submitButtonLink: "https://forms.gle/42GckNJQ4EVMdHDr7"
   },
   filters: {
-    filter1: { label: "Focus" },
-    filter2: { label: "Medical Population" },
-    filter3: { label: "Findings" },
+    filter1: { label: "filter1" },
+    filter2: { label: "filter2" },
+    filter3: { label: "filter3" },
     decadePublished: { label: "Decade Published" }
   },
   infoFields: {
-    info1: { label: "Context" },
-    info2: { label: "Method" },
-    info3: { label: "Participants" }
+    info1: { label: "info1" },
+    info2: { label: "info2" },
+    info3: { label: "info3" }
   },
   branding: {
     favicon: "assets/uploads/signpost-2.svg"
@@ -27,7 +27,9 @@ const defaultConfig = {
 };
 
 let FILTER_KEYS = Object.keys(defaultConfig.filters || {});
-const INFO_KEYS = ["info1", "info2", "info3"];
+// Detail fields shown when a card is expanded. Resolved at load time from
+// config.json "infoFields" (or, if that section is absent, from the CSV's infoN columns).
+let INFO_KEYS = Object.keys(defaultConfig.infoFields || {});
 
 const COLOR_VARIABLE_MAP = {
   primaryAccent: "--color-primary-accent",
@@ -35,25 +37,34 @@ const COLOR_VARIABLE_MAP = {
 };
 
 let appConfig = cloneObject(defaultConfig);
+let configuredFilters = {};
+let hasExplicitFilterConfig = false;
+let configuredInfoFields = {};
+let hasExplicitInfoConfig = false;
 let database = [];
 let activeFilters = {};
 let filterVisibility = {};
 let filterLabels = {};
 let infoLabels = {};
-let expandedCardKey = null;
 let venueOptions = [];
 let activeVenues = new Set();
 const VENUE_FILTER_KEY = "venueFilter";
 const VENUE_FILTER_LABEL = "Venues";
 const DECADE_FILTER_KEY = "decadePublished";
 
+// Optional TRUE/FALSE "badge" column, configured by the "badge" section of config.json.
+// Badged articles show a labelled pill on their card, and (unless "filter": false)
+// a Yes/No filter group is added. Its Yes/No values are not repeated as card tags.
+const BADGE_COLUMN = "badge";
+const BADGE_FILTER_KEY = "badgeFilter";
+let badgeSettings = null;
+
 const debouncedUpdateFilterCounts = debounce(updateFilterCounts, 100);
 
 const TAG_PREFIX_REGEX = /^(?:\[[^\]]+\]\s*)+/i;
 
-const FILTER_OPTION_MIN_FONT_SIZE = 8;
-const filterTextContainers = new Set();
-let filterTextFitScheduled = false;
+// Below this width the filter panel starts collapsed so articles are visible first.
+const MOBILE_FILTERS_QUERY = "(max-width: 900px)";
 
 function getDisplayTagValue(value) {
   if (typeof value !== "string") return "";
@@ -64,13 +75,18 @@ function getDisplayTagValue(value) {
 document.addEventListener("DOMContentLoaded", async () => {
   await loadConfig();
 
-  const { records, filters } = await loadDatabase();
+  const { records, filters, hasBadgeColumn } = await loadDatabase();
 
-  FILTER_KEYS = mergeFilterKeys(Object.keys(appConfig?.filters || {}), filters);
-  if (!FILTER_KEYS.includes(DECADE_FILTER_KEY)) {
-    FILTER_KEYS.push(DECADE_FILTER_KEY);
+  badgeSettings = hasBadgeColumn ? resolveBadgeSettings(appConfig) : null;
+
+  FILTER_KEYS = resolveFilterKeys(filters);
+  if (badgeSettings?.filter) {
+    FILTER_KEYS.push(BADGE_FILTER_KEY);
   }
   filterLabels = buildFilterLabels(appConfig, FILTER_KEYS);
+  if (badgeSettings?.filter) {
+    filterLabels[BADGE_FILTER_KEY] = badgeSettings.filterLabel;
+  }
   infoLabels = buildInfoLabels(appConfig);
 
   activeFilters = createEmptyFilterState();
@@ -81,17 +97,32 @@ document.addEventListener("DOMContentLoaded", async () => {
   applyConfig(appConfig, filterLabels);
   database = ensureRecordsIncludeFilters(records, FILTER_KEYS);
   database = appendDecadeFilters(database);
+  database = appendBadgeFilter(database);
+  // _uid: position in the CSV (internal). studyId: the CSV "id" column, used in study links
+  // (#study-12) so links keep working when rows are re-sorted; falls back to row number.
+  database = database.map((record, index) => ({
+    ...record,
+    _uid: index,
+    studyId: (record.id || "").trim() || String(index + 1)
+  }));
 
   generateFilters(database, filterLabels);
-  initializeVenueFilters(database);
-  renderCards(database, filterLabels, infoLabels);
+  if (isVenueFilterEnabled()) {
+    initializeVenueFilters(database);
+  }
+  applyFiltersFromURL();
+  renderCards(database);
   updateFilterCounts();
 
   setupResetButton();
+  setupShareViewButton();
+  setupActiveFilterChips();
+  setupStickyOffset();
   setupFilterToggle();
-});
+  setupBackToFilters();
 
-window.addEventListener("resize", scheduleRefitAllFilterTexts);
+  document.dispatchEvent(new CustomEvent("litdb:ready"));
+});
 
 function createEmptyFilterState() {
   return FILTER_KEYS.reduce((acc, key) => {
@@ -123,6 +154,7 @@ async function loadDatabase() {
     const headerRow = parseCSVRow(rows[0]);
     const headerMap = buildHeaderMap(headerRow);
     const csvFilterKeys = extractFilterKeys(headerMap);
+    INFO_KEYS = resolveInfoKeys(headerMap);
 
     const parsed = rows
       .slice(1)
@@ -133,12 +165,14 @@ async function loadDatabase() {
         }
 
         const record = {
+          id: getColumnValue(columns, headerMap, "id"),
           title: decodeEntities(getColumnValue(columns, headerMap, "title")),
           authors_abbrev: decodeEntities(getColumnValue(columns, headerMap, "authors_abbrev")),
           year: decodeEntities(getColumnValue(columns, headerMap, "year")),
           venue: decodeEntities(getColumnValue(columns, headerMap, "venue")),
           abstract: decodeEntities(getColumnValue(columns, headerMap, "abstract")),
-          doi_link: getColumnValue(columns, headerMap, "doi_link")
+          doi_link: getColumnValue(columns, headerMap, "doi_link"),
+          badge: parseBooleanCell(getColumnValue(columns, headerMap, BADGE_COLUMN))
         };
 
         csvFilterKeys.forEach((key) => {
@@ -153,7 +187,8 @@ async function loadDatabase() {
       })
       .filter((item) => item !== null);
 
-    return { records: parsed, filters: csvFilterKeys };
+    const hasBadgeColumn = Object.prototype.hasOwnProperty.call(headerMap, BADGE_COLUMN);
+    return { records: parsed, filters: csvFilterKeys, hasBadgeColumn };
   } catch (error) {
     showErrorMessage();
     console.error("Failed to load database:", error);
@@ -164,7 +199,7 @@ async function loadDatabase() {
 function showErrorMessage() {
   const container = document.getElementById("database-cards");
   if (container) {
-    container.innerHTML = '<div class="error-message">Couldn’t load data. Please try again later.</div>';
+    container.innerHTML = '<div class="error-message" role="alert">Couldn’t load data. Please try again later.</div>';
   }
   updateArticlesCount(0);
 }
@@ -297,6 +332,33 @@ function mergeFilterKeys(configKeys = [], csvKeys = []) {
   return merged;
 }
 
+function resolveFilterKeys(csvKeys = []) {
+  if (hasExplicitFilterConfig) {
+    return getConfiguredFilterKeys(configuredFilters);
+  }
+
+  const mergedKeys = mergeFilterKeys(Object.keys(appConfig?.filters || {}), csvKeys);
+  if (!mergedKeys.includes(DECADE_FILTER_KEY)) {
+    mergedKeys.push(DECADE_FILTER_KEY);
+  }
+
+  return mergedKeys;
+}
+
+function getConfiguredFilterKeys(filtersConfig) {
+  if (!isObject(filtersConfig)) return [];
+
+  return Object.entries(filtersConfig)
+    .filter(([key, config]) => isFilterKey(key) && isFilterConfigEnabled(config))
+    .map(([key]) => key.trim());
+}
+
+function isFilterConfigEnabled(config) {
+  if (config === false) return false;
+  if (!isObject(config)) return true;
+  return config.visible !== false && config.enabled !== false;
+}
+
 function ensureRecordsIncludeFilters(records, filterKeys) {
   if (!Array.isArray(records)) return [];
   const keysToUse = Array.isArray(filterKeys) ? filterKeys : [];
@@ -321,6 +383,48 @@ function appendDecadeFilters(records) {
       [DECADE_FILTER_KEY]: decadeValue
     };
   });
+}
+
+// Reads a TRUE/FALSE spreadsheet cell. Returns true, false, or null when the cell is
+// blank or unrecognised (a blank cell counts as "not yet coded", not as "no").
+function parseBooleanCell(value) {
+  const normalized = String(value ?? "").trim().toLowerCase();
+  if (normalized === "") return null;
+  if (["true", "yes", "y", "1", "x"].includes(normalized)) return true;
+  if (["false", "no", "n", "0"].includes(normalized)) return false;
+  console.warn(`Unrecognised value "${value}" in the ${BADGE_COLUMN} column; use TRUE or FALSE.`);
+  return null;
+}
+
+function resolveBadgeSettings(config) {
+  const badgeConfig = config?.badge;
+  if (!isObject(badgeConfig) || badgeConfig.enabled === false) return null;
+
+  const text = (value, fallback) =>
+    typeof value === "string" && value.trim().length > 0 ? value.trim() : fallback;
+
+  const label = text(badgeConfig.label, "Badge");
+  return {
+    label,
+    description: text(badgeConfig.description, ""),
+    filter: badgeConfig.filter !== false,
+    filterLabel: text(badgeConfig.filterLabel, label),
+    yesOption: text(badgeConfig.yesOption, "Yes"),
+    noOption: text(badgeConfig.noOption, "No"),
+    icon: text(badgeConfig.icon, ""),
+    iconOnly: badgeConfig.iconOnly === true
+  };
+}
+
+function appendBadgeFilter(records) {
+  if (!badgeSettings?.filter || !Array.isArray(records)) return records;
+  return records.map((record) => ({
+    ...record,
+    [BADGE_FILTER_KEY]:
+      record.badge === true ? badgeSettings.yesOption
+        : record.badge === false ? badgeSettings.noOption
+        : ""
+  }));
 }
 
 function deriveDecadesFromYear(yearValue) {
@@ -365,6 +469,22 @@ function isFilterKey(key) {
   return typeof key === "string" && /^filter\d+$/i.test(key.trim());
 }
 
+function isInfoKey(key) {
+  return typeof key === "string" && /^info\d+$/i.test(key.trim());
+}
+
+// config.json "infoFields" decides which detail fields appear and in what order
+// (info1, info2, ...). Without that section, every infoN column in the CSV is shown.
+function resolveInfoKeys(headerMap) {
+  const source = hasExplicitInfoConfig
+    ? Object.entries(configuredInfoFields)
+        .filter(([, config]) => isFilterConfigEnabled(config))
+        .map(([key]) => key)
+    : Object.keys(headerMap || {});
+
+  return sortFilterKeys(source.filter(isInfoKey));
+}
+
 function getDefaultFilterLabel(key, index) {
   const match = typeof key === "string" ? key.match(/\d+/) : null;
   if (match) {
@@ -385,7 +505,7 @@ function renderFilterPanels(filterKeys, labels) {
   }
   if (!toggleList.hasAttribute("role")) {
     toggleList.setAttribute("role", "group");
-    toggleList.setAttribute("aria-label", "Filter categories");
+    toggleList.setAttribute("aria-label", "Show or hide filter categories");
   }
 
   let cardGrid = filtersContainer.querySelector(".filter-card-grid");
@@ -398,129 +518,349 @@ function renderFilterPanels(filterKeys, labels) {
   toggleList.innerHTML = "";
   cardGrid.innerHTML = "";
 
+  const showToggles = areFilterTogglesEnabled();
+  toggleList.hidden = !showToggles;
+  filtersContainer.classList.toggle("filters--no-toggles", !showToggles);
+
   filterKeys.forEach((key, index) => {
     if (typeof filterVisibility[key] === "undefined") {
       filterVisibility[key] = true;
     }
-
     const displayLabel = labels[key] || getDefaultFilterLabel(key, index);
-
-    const toggleRow = document.createElement("div");
-    toggleRow.className = "filter-toggle-row";
-    toggleRow.dataset.filterToggleRow = key;
-
-    const nameSpan = document.createElement("span");
-    nameSpan.className = "filter-toggle-name";
-    nameSpan.setAttribute("data-config-filter", key);
-    nameSpan.textContent = displayLabel;
-
-    const toggleLabel = document.createElement("label");
-    toggleLabel.className = "filter-toggle";
-
-    const toggle = document.createElement("input");
-    toggle.type = "checkbox";
-    toggle.checked = Boolean(filterVisibility[key]);
-    toggle.dataset.filterToggle = key;
-    toggle.setAttribute("aria-label", `Toggle ${displayLabel} filter`);
-
-    const slider = document.createElement("span");
-    slider.className = "filter-toggle-slider";
-
-    toggleLabel.appendChild(toggle);
-    toggleLabel.appendChild(slider);
-
-    toggleRow.appendChild(nameSpan);
-    toggleRow.appendChild(toggleLabel);
-    toggleList.appendChild(toggleRow);
-
-    const card = document.createElement("div");
-    card.className = "filter-group filter-card";
-    card.dataset.filterGroup = key;
-
-    const heading = document.createElement("h3");
-    heading.className = "filter-card-title";
-    heading.setAttribute("data-config-filter", key);
-    heading.textContent = displayLabel;
-
-    const options = document.createElement("div");
-    options.className = "filter-options";
-    options.id = `${key}-filters`;
-
-    card.appendChild(heading);
-    card.appendChild(options);
-    cardGrid.appendChild(card);
-
-    setFilterGroupState(key, toggle.checked);
-
-    toggle.addEventListener("change", (event) => {
-      const isEnabled = event.target.checked;
-      handleFilterGroupToggle(key, isEnabled);
+    createFilterPanel({
+      key,
+      label: displayLabel,
+      optionsId: `${key}-filters`,
+      toggleList,
+      cardGrid,
+      isConfigLabel: true
     });
   });
 
-  renderVenueFilterPanel(toggleList, cardGrid);
+  if (isVenueFilterEnabled()) {
+    renderVenueFilterPanel(toggleList, cardGrid);
+  }
+}
+
+// The on/off switch beside each filter category can be removed with
+// "filterToggles": false in config.json; every filter group is then always available.
+function areFilterTogglesEnabled() {
+  return appConfig?.filterToggles !== false;
+}
+
+// The built-in Venues (journal) filter can be turned off in config.json with
+// "venueFilter": { "enabled": false }. Journal names still appear on the cards.
+function isVenueFilterEnabled() {
+  const setting = appConfig?.venueFilter;
+  if (setting === false) return false;
+  return !(isObject(setting) && setting.enabled === false);
 }
 
 function renderVenueFilterPanel(toggleList, cardGrid) {
   if (!toggleList || !cardGrid) return;
 
   if (typeof filterVisibility[VENUE_FILTER_KEY] === "undefined") {
-    filterVisibility[VENUE_FILTER_KEY] = true;
+    filterVisibility[VENUE_FILTER_KEY] = false;
   }
 
-  const isEnabled = Boolean(filterVisibility[VENUE_FILTER_KEY]);
+  createFilterPanel({
+    key: VENUE_FILTER_KEY,
+    label: VENUE_FILTER_LABEL,
+    optionsId: "venue-filter-options",
+    toggleList,
+    cardGrid,
+    extraCardClass: "venue-filter-card"
+  });
+}
 
-  const toggleRow = document.createElement("div");
+// Builds one on/off switch (in the toggle list) and its matching filter card.
+// The switch is a native checkbox with role="switch", labelled by the row text.
+// The card is a labelled group so screen readers announce the category with each option.
+function createFilterPanel({ key, label, optionsId, toggleList, cardGrid, extraCardClass = "", isConfigLabel = false }) {
+  if (getFilterLayout() === "dropdowns") {
+    createFilterDropdown({ key, label, optionsId, cardGrid, extraCardClass, isConfigLabel });
+    return;
+  }
+
+  const headingId = `${optionsId}-heading`;
+
+  const toggleRow = document.createElement("label");
   toggleRow.className = "filter-toggle-row";
-  toggleRow.dataset.filterToggleRow = VENUE_FILTER_KEY;
+  toggleRow.dataset.filterToggleRow = key;
 
   const nameSpan = document.createElement("span");
   nameSpan.className = "filter-toggle-name";
-  nameSpan.textContent = VENUE_FILTER_LABEL;
+  if (isConfigLabel) nameSpan.setAttribute("data-config-filter", key);
+  nameSpan.textContent = label;
 
-  const toggleLabel = document.createElement("label");
-  toggleLabel.className = "filter-toggle";
+  const switchWrap = document.createElement("span");
+  switchWrap.className = "filter-toggle";
 
   const toggle = document.createElement("input");
   toggle.type = "checkbox";
-  toggle.checked = isEnabled;
-  toggle.dataset.filterToggle = VENUE_FILTER_KEY;
-  toggle.setAttribute("aria-label", `Toggle ${VENUE_FILTER_LABEL} filter`);
+  toggle.setAttribute("role", "switch");
+  toggle.checked = Boolean(filterVisibility[key]);
+  toggle.dataset.filterToggle = key;
+  toggle.setAttribute("aria-controls", `filter-card-${key}`);
 
   const slider = document.createElement("span");
   slider.className = "filter-toggle-slider";
+  slider.setAttribute("aria-hidden", "true");
 
-  toggleLabel.appendChild(toggle);
-  toggleLabel.appendChild(slider);
-
+  switchWrap.appendChild(toggle);
+  switchWrap.appendChild(slider);
   toggleRow.appendChild(nameSpan);
-  toggleRow.appendChild(toggleLabel);
-  toggleList.appendChild(toggleRow);
+  toggleRow.appendChild(switchWrap);
+  if (areFilterTogglesEnabled()) {
+    toggleList.appendChild(toggleRow);
+  }
 
   const card = document.createElement("div");
-  card.className = "filter-group filter-card venue-filter-card";
-  card.dataset.filterGroup = VENUE_FILTER_KEY;
+  card.className = `filter-group filter-card ${extraCardClass}`.trim();
+  card.id = `filter-card-${key}`;
+  card.dataset.filterGroup = key;
+  card.setAttribute("role", "group");
+  card.setAttribute("aria-labelledby", headingId);
 
   const heading = document.createElement("h3");
   heading.className = "filter-card-title";
-  heading.textContent = VENUE_FILTER_LABEL;
+  heading.id = headingId;
+  if (isConfigLabel) heading.setAttribute("data-config-filter", key);
+  heading.textContent = label;
 
   const options = document.createElement("div");
   options.className = "filter-options";
-  options.id = "venue-filter-options";
-  options.setAttribute("role", "group");
-  options.setAttribute("aria-label", "Filter by venue");
+  options.id = optionsId;
 
   card.appendChild(heading);
   card.appendChild(options);
   cardGrid.appendChild(card);
 
-  setFilterGroupState(VENUE_FILTER_KEY, isEnabled);
+  setFilterGroupState(key, toggle.checked);
 
   toggle.addEventListener("change", (event) => {
-    const enabled = event.target.checked;
-    handleFilterGroupToggle(VENUE_FILTER_KEY, enabled);
+    handleFilterGroupToggle(key, event.target.checked);
   });
+}
+
+/*-------------------------------------------------------------------
+  # DROPDOWN FILTER LAYOUT  ("filterLayout": "dropdowns" in config.json)
+  Each filter is a pill button that discloses a popover of checkboxes
+  (WAI-ARIA disclosure pattern: button + aria-expanded + aria-controls).
+  The popover reuses the same .filter-options list as the panel layout,
+  so option generation, counts and URL syncing work unchanged.
+  Closes on Esc (focus returns to the pill), outside click, or tabbing away.
+-------------------------------------------------------------------*/
+function getFilterLayout() {
+  return appConfig?.filterLayout === "dropdowns" ? "dropdowns" : "panels";
+}
+
+function createFilterDropdown({ key, label, optionsId, cardGrid, extraCardClass = "", isConfigLabel = false }) {
+  cardGrid.classList.add("filter-dropdowns");
+  cardGrid.closest(".filters")?.classList.add("filters--dropdowns");
+
+  const buttonId = `${optionsId}-button`;
+  const popoverId = `${optionsId}-popover`;
+
+  const wrapper = document.createElement("div");
+  // keeps "filter-group" so generateFilters/setFilterGroupState find it
+  wrapper.className = `filter-group filter-dropdown ${extraCardClass}`.trim();
+  wrapper.dataset.filterGroup = key;
+
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "filter-pill";
+  button.id = buttonId;
+  button.setAttribute("aria-expanded", "false");
+  button.setAttribute("aria-controls", popoverId);
+  button.innerHTML = `
+    <span class="filter-pill__label"${isConfigLabel ? ` data-config-filter="${escapeHTML(key)}"` : ""}>${escapeHTML(label)}</span>
+    <span class="filter-pill__count" data-filter-count="${escapeHTML(key)}" hidden></span>
+    <i class="bi bi-chevron-down filter-pill__chevron" aria-hidden="true"></i>`;
+
+  const popover = document.createElement("div");
+  popover.className = "filter-popover";
+  popover.id = popoverId;
+  popover.hidden = true;
+  popover.setAttribute("role", "group");
+  popover.setAttribute("aria-labelledby", buttonId);
+
+  const options = document.createElement("div");
+  options.className = "filter-options";
+  options.id = optionsId;
+
+  popover.appendChild(options);
+  wrapper.appendChild(button);
+  wrapper.appendChild(popover);
+  cardGrid.appendChild(wrapper);
+
+  button.addEventListener("click", () => {
+    setDropdownOpen(wrapper, button.getAttribute("aria-expanded") !== "true");
+  });
+
+  wrapper.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && button.getAttribute("aria-expanded") === "true") {
+      event.stopPropagation();
+      setDropdownOpen(wrapper, false);
+      button.focus();
+    }
+  });
+
+  // Tabbing out of the pill + popover closes it
+  wrapper.addEventListener("focusout", (event) => {
+    if (event.relatedTarget && !wrapper.contains(event.relatedTarget)) {
+      setDropdownOpen(wrapper, false);
+    }
+  });
+
+  setupDropdownOutsideClick();
+}
+
+function setDropdownOpen(wrapper, open) {
+  if (open) {
+    // only one dropdown open at a time
+    document.querySelectorAll(".filter-dropdown.is-open").forEach((other) => {
+      if (other !== wrapper) setDropdownOpen(other, false);
+    });
+  }
+
+  const button = wrapper.querySelector(".filter-pill");
+  const popover = wrapper.querySelector(".filter-popover");
+  if (!button || !popover) return;
+
+  button.setAttribute("aria-expanded", String(open));
+  popover.hidden = !open;
+  wrapper.classList.toggle("is-open", open);
+
+  if (open) {
+    popover.classList.remove("filter-popover--align-right");
+    popover.style.left = "";
+    popover.style.width = "";
+
+    if (window.matchMedia("(max-width: 600px)").matches) {
+      // Phones: open directly under the pill, spanning the full width of the filter bar
+      const bar = wrapper.closest(".filter-bar") || wrapper.parentElement;
+      const barRect = bar.getBoundingClientRect();
+      const wrapperRect = wrapper.getBoundingClientRect();
+      popover.style.left = `${barRect.left - wrapperRect.left}px`;
+      popover.style.width = `${barRect.width}px`;
+    } else if (popover.getBoundingClientRect().right > window.innerWidth - 8) {
+      // Keep the popover inside the window: align it to the pill's right edge instead
+      popover.classList.add("filter-popover--align-right");
+    }
+  }
+}
+
+function setupDropdownOutsideClick() {
+  if (setupDropdownOutsideClick.done) return;
+  setupDropdownOutsideClick.done = true;
+  document.addEventListener("click", (event) => {
+    document.querySelectorAll(".filter-dropdown.is-open").forEach((wrapper) => {
+      if (!wrapper.contains(event.target)) setDropdownOpen(wrapper, false);
+    });
+  });
+}
+
+// "Diagnosis (2)" on each pill
+function updateFilterPillCounts() {
+  document.querySelectorAll("[data-filter-count]").forEach((badge) => {
+    const key = badge.dataset.filterCount;
+    const count = (activeFilters[key] || []).length;
+    badge.hidden = count === 0;
+    badge.innerHTML = count > 0 ? `${count}<span class="visually-hidden"> selected</span>` : "";
+    badge.closest(".filter-dropdown")?.classList.toggle("has-selection", count > 0);
+  });
+}
+
+/*-------------------------------------------------------------------
+  # ACTIVE FILTER CHIPS
+  "Diagnosis: cancer ✕" buttons under the article count, so anyone (including
+  someone opening a shared link) can see and remove what is filtering the list.
+-------------------------------------------------------------------*/
+function renderActiveFilters() {
+  updateFilterPillCounts();
+
+  const container = document.getElementById("active-filters");
+  if (!container) return;
+
+  const chips = [];
+  FILTER_KEYS.forEach((key) => {
+    (activeFilters[key] || []).forEach((value) => {
+      const label = filterLabels[key] || key;
+      const display = getDisplayTagValue(value) || value;
+      chips.push(`
+        <li>
+          <button type="button" class="active-filter-chip" data-filter-key="${escapeHTML(key)}" data-filter-value="${escapeHTML(value)}"
+            aria-label="Remove filter ${escapeHTML(label)}: ${escapeHTML(display)}">
+            <span class="active-filter-chip__label">${escapeHTML(label)}:</span> ${escapeHTML(display)}
+            <i class="bi bi-x-lg" aria-hidden="true"></i>
+          </button>
+        </li>`);
+    });
+  });
+
+  container.hidden = chips.length === 0;
+  container.innerHTML = chips.length
+    ? `<ul class="active-filters__list" aria-label="Active filters">${chips.join("")}</ul>
+       ${chips.length > 1 ? '<button type="button" class="link-button active-filters__clear">Clear all</button>' : ""}`
+    : "";
+}
+
+function setupActiveFilterChips() {
+  const container = document.getElementById("active-filters");
+  if (!container) return;
+
+  container.addEventListener("click", (event) => {
+    if (event.target.closest(".active-filters__clear")) {
+      document.getElementById("reset-filters")?.click();
+      document.getElementById("articles-heading")?.focus();
+      return;
+    }
+
+    const chip = event.target.closest(".active-filter-chip");
+    if (!chip) return;
+    const { filterKey: key, filterValue: value } = chip.dataset;
+
+    // Where focus goes after this chip disappears: the next chip, else the previous, else the heading
+    const allChips = Array.from(container.querySelectorAll(".active-filter-chip"));
+    const index = allChips.indexOf(chip);
+    const neighbour = allChips[index + 1] || allChips[index - 1];
+    const neighbourKey = neighbour ? [neighbour.dataset.filterKey, neighbour.dataset.filterValue] : null;
+
+    const checkbox = Array.from(document.querySelectorAll(`#${CSS.escape(key)}-filters input[type='checkbox']`))
+      .find((input) => input.value === value);
+    if (checkbox) checkbox.checked = false;
+    handleFilterChange(key, value);
+
+    const next = neighbourKey
+      ? Array.from(container.querySelectorAll(".active-filter-chip"))
+          .find((el) => el.dataset.filterKey === neighbourKey[0] && el.dataset.filterValue === neighbourKey[1])
+      : null;
+    (next || document.getElementById("articles-heading"))?.focus();
+  });
+}
+
+// When the filter bar is pinned, publish its height so the page scrolls focused or
+// linked content clear of it (scroll-padding-top in CSS; WCAG 2.4.11).
+function setupStickyOffset() {
+  const bar = document.querySelector(".filters-section");
+  if (!bar || typeof ResizeObserver === "undefined") return;
+  const update = () => {
+    const isSticky = window.getComputedStyle(bar).position === "sticky";
+    const height = isSticky ? Math.ceil(bar.getBoundingClientRect().height) : 0;
+    document.documentElement.style.setProperty("--sticky-offset", `${height}px`);
+    updateStuck();
+  };
+  // .is-stuck while pinned to the top, so the bar only gets a background when
+  // content is actually scrolling underneath it
+  const updateStuck = () => {
+    const isSticky = window.getComputedStyle(bar).position === "sticky";
+    bar.classList.toggle("is-stuck", isSticky && bar.getBoundingClientRect().top <= 0 && window.scrollY > 0);
+  };
+  new ResizeObserver(update).observe(bar);
+  window.addEventListener("resize", update);
+  window.addEventListener("scroll", updateStuck, { passive: true });
+  update();
 }
 
 function generateFilters(data, labels) {
@@ -538,9 +878,11 @@ function generateFilters(data, labels) {
       });
     });
 
-    const sortedValues = Object.keys(counts).sort((a, b) => {
-      return getDisplayTagValue(a).localeCompare(getDisplayTagValue(b));
-    });
+    const sortedValues = key === BADGE_FILTER_KEY
+      ? [badgeSettings.yesOption, badgeSettings.noOption].filter((value) => counts[value])
+      : Object.keys(counts).sort((a, b) => {
+          return getDisplayTagValue(a).localeCompare(getDisplayTagValue(b));
+        });
 
     if (sortedValues.length === 0) {
       group?.classList.add("filter-group--empty");
@@ -549,8 +891,6 @@ function generateFilters(data, labels) {
 
     group?.classList.remove("filter-group--empty");
 
-    const headingLabel = labels[key];
-
     sortedValues.forEach((value) => {
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
@@ -558,10 +898,6 @@ function generateFilters(data, labels) {
       const checkboxId = `${key}-${value.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`;
       checkbox.id = checkboxId;
       const displayValue = getDisplayTagValue(value);
-      checkbox.setAttribute(
-        "aria-label",
-        `${headingLabel || "Filter"}: ${displayValue || value}`
-      );
       checkbox.disabled = !filterVisibility[key];
       checkbox.addEventListener("change", () => {
         handleFilterChange(key, value);
@@ -584,63 +920,6 @@ function generateFilters(data, labels) {
       container.appendChild(label);
     });
 
-    scheduleFilterOptionFit(container);
-  });
-}
-
-function scheduleFilterOptionFit(container) {
-  if (!container) return;
-  filterTextContainers.add(container);
-  requestAnimationFrame(() => {
-    fitFilterOptionText(container);
-  });
-}
-
-function scheduleRefitAllFilterTexts() {
-  if (filterTextFitScheduled) return;
-  filterTextFitScheduled = true;
-  requestAnimationFrame(() => {
-    filterTextContainers.forEach((container) => {
-      fitFilterOptionText(container);
-    });
-    filterTextFitScheduled = false;
-  });
-}
-
-function fitFilterOptionText(container) {
-  if (!container) return;
-
-  const textNodes = container.querySelectorAll(".filter-option-text");
-  textNodes.forEach((span) => {
-    if (!span.dataset.baseFontSize) {
-      const computedSize = parseFloat(window.getComputedStyle(span).fontSize);
-      span.dataset.baseFontSize = Number.isFinite(computedSize) ? String(computedSize) : "14";
-    }
-    const baseFontSize = parseFloat(span.dataset.baseFontSize) || 14;
-    span.style.fontSize = `${baseFontSize}px`;
-  });
-
-  textNodes.forEach((span) => {
-    const label = span.closest("label");
-    if (!label || label.offsetParent === null) return;
-
-    const baseFontSize = parseFloat(span.dataset.baseFontSize) || 14;
-    const minFontSize = Math.max(FILTER_OPTION_MIN_FONT_SIZE, baseFontSize - 6);
-    let currentSize = baseFontSize;
-    span.style.fontSize = `${currentSize}px`;
-
-    let iteration = 0;
-    while (span.scrollWidth > span.clientWidth && currentSize > minFontSize && iteration < 12) {
-      currentSize -= 0.5;
-      span.style.fontSize = `${currentSize}px`;
-      iteration++;
-    }
-
-    if (span.scrollWidth > span.clientWidth) {
-      span.title = span.textContent.trim();
-    } else {
-      span.removeAttribute("title");
-    }
   });
 }
 
@@ -653,143 +932,345 @@ function handleFilterChange(key, value) {
     selections.push(value);
   }
 
-  expandedCardKey = null;
-  renderCards(database, filterLabels, infoLabels);
+  syncURLWithFilters();
+  renderCards(database);
   debouncedUpdateFilterCounts();
 }
 
-function renderCards(data, filterLabelsMap, infoLabelsMap) {
+/*-------------------------------------------------------------------
+  # SHAREABLE VIEWS
+  Filter choices live in the URL query string with readable names, e.g.
+    ?diagnosis=cancer&diagnosis=diabetes&days=7+days
+  so a copied link reproduces the same set of studies. Each filter's name
+  in the URL is its "param" in config.json, or else its label as a slug.
+  The open study (study-detail.js) is kept separately in the #hash.
+-------------------------------------------------------------------*/
+function getFilterParamName(key) {
+  const configured = appConfig?.filters?.[key]?.param;
+  if (typeof configured === "string" && configured.trim()) return configured.trim();
+  const slug = String(filterLabels[key] || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug || key;
+}
+
+// Applies filter choices from the URL. Values that no longer exist in the data
+// (e.g. a renamed tag in an old link) are ignored.
+function applyFiltersFromURL() {
+  const params = new URLSearchParams(window.location.search);
+  FILTER_KEYS.forEach((key) => {
+    const requested = params.getAll(getFilterParamName(key));
+    if (requested.length === 0) return;
+    const container = document.getElementById(`${key}-filters`);
+    if (!container) return;
+
+    container.querySelectorAll("input[type='checkbox']").forEach((checkbox) => {
+      if (requested.includes(checkbox.value)) {
+        checkbox.checked = true;
+        if (!activeFilters[key].includes(checkbox.value)) {
+          activeFilters[key].push(checkbox.value);
+        }
+      }
+    });
+  });
+}
+
+// Rewrites the query string to match the current filters, keeping the #study hash and
+// any unrelated parameters. replaceState: filter clicks don't pile up in Back history.
+function syncURLWithFilters() {
+  const params = new URLSearchParams(window.location.search);
+  FILTER_KEYS.forEach((key) => {
+    const name = getFilterParamName(key);
+    params.delete(name);
+    (activeFilters[key] || []).forEach((value) => params.append(name, value));
+  });
+  const query = params.toString();
+  const url = `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
+  history.replaceState(history.state, "", url);
+}
+
+function setupShareViewButton() {
+  const button = document.getElementById("copy-view-link");
+  const status = document.getElementById("share-status");
+  if (!button) return;
+
+  button.addEventListener("click", async () => {
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      copied = true;
+    } catch (error) {
+      copied = false;
+    }
+    if (status) {
+      status.textContent = copied
+        ? "Link copied. Anyone who opens it will see these same filters."
+        : "Couldn't copy automatically. Copy the address from your browser's address bar.";
+      clearTimeout(setupShareViewButton.timer);
+      setupShareViewButton.timer = setTimeout(() => { status.textContent = ""; }, 6000);
+    }
+  });
+}
+
+function renderCards(data) {
   const container = document.getElementById("database-cards");
   if (!container) return;
 
   const filteredData = getFilteredData(data);
-  updateArticlesCount(filteredData.length);
+  updateArticlesCount(filteredData.length, data.length);
+  renderActiveFilters(); // chips and pill counts reflect the same filter state
 
   if (filteredData.length === 0) {
-    expandedCardKey = null;
-    container.innerHTML = '<div class="no-results">No records match your filters.</div>';
+    container.innerHTML = '<p class="no-results">No articles match your filters. Try removing a filter or select Reset Filters.</p>';
     return;
   }
 
   container.innerHTML = "";
   const fragment = document.createDocumentFragment();
-  let hasExpandedCard = false;
-
   filteredData.forEach((item) => {
-    const card = createCardElement(item, filterLabelsMap, infoLabelsMap);
-    if (card.classList.contains("card-expanded")) {
-      hasExpandedCard = true;
-    }
-    fragment.appendChild(card);
+    fragment.appendChild(createCardElement(item));
   });
-
   container.appendChild(fragment);
-
-  if (!hasExpandedCard) {
-    expandedCardKey = null;
-  }
+  fitCardPills(container);
 }
 
-function updateArticlesCount(count) {
+/*
+  Keeps every card's pill block to its reserved number of rows, so all cards are
+  the same height: pills that would wrap past the last row are hidden and counted
+  in "+N more". Re-run whenever cards render or the window is resized.
+*/
+function fitCardPills(root = document) {
+  root.querySelectorAll(".card-outcomes").forEach((list) => {
+    const pills = Array.from(list.querySelectorAll("li.tag"));
+    const more = list.querySelector(".tag-more");
+    const total = Number(list.dataset.total) || pills.length;
+    const label = list.getAttribute("aria-label") || "";
+
+    pills.forEach((pill) => { pill.hidden = false; });
+    if (more) more.hidden = true;
+
+    const fits = () => list.scrollHeight <= list.clientHeight + 1;
+    const setMore = (count) => {
+      if (!more) return;
+      more.hidden = count <= 0;
+      more.innerHTML = count > 0 ? `+${count} more<span class="visually-hidden"> ${escapeHTML(label)}</span>` : "";
+    };
+
+    let visible = pills.length;
+    setMore(total - visible);
+    // Drop pills from the end until everything (including "+N more") fits; always keep one
+    while (!fits() && visible > 1) {
+      visible -= 1;
+      pills[visible].hidden = true;
+      setMore(total - visible);
+    }
+  });
+}
+
+const debouncedFitCardPills = debounce(() => fitCardPills(), 120);
+window.addEventListener("resize", debouncedFitCardPills);
+if (document.fonts?.ready) {
+  // Web fonts change text widths; refit once they have loaded
+  document.fonts.ready.then(() => fitCardPills());
+}
+
+function updateArticlesCount(count, total) {
   const countElement = document.getElementById("articles-count");
   if (!countElement) return;
 
-  countElement.textContent = `${count} articles found`;
+  const totalCount = Number.isFinite(total) ? total : count;
+  const noun = totalCount === 1 ? "article" : "articles";
+  countElement.textContent = count === totalCount
+    ? `Showing all ${totalCount} ${noun}`
+    : `Showing ${count} of ${totalCount} ${noun}`;
 }
 
-function createCardElement(item, filterLabelsMap, infoLabelsMap) {
-  const card = document.createElement("div");
+// Card structure (WCAG / ARIA):
+//   <article aria-labelledby=title>
+//     header: byline + badge + "Access Paper" link (a real <a>, never nested in a button)
+//     <h3><button aria-haspopup="dialog"> title </button></h3>  opens the study panel
+//     <ul> tags </ul>
+// The full details live in the study panel (study-detail.js), not in the card, so the
+// grid never reflows. Clicking anywhere on the card (except a link) also opens it.
+function createCardElement(item) {
+  const card = document.createElement("article");
   card.className = "database-card";
-  const cardKey = getCardKey(item);
-  card.dataset.cardKey = cardKey;
-  card.tabIndex = 0;
-  card.setAttribute("role", "button");
-  card.setAttribute("aria-label", `View details for ${item.title}`);
-
-  const isExpanded = expandedCardKey && expandedCardKey === cardKey;
-  if (isExpanded) {
-    card.classList.add("card-expanded");
-  }
+  const uid = item._uid;
+  const titleId = `card-title-${uid}`;
+  card.dataset.uid = String(uid);
+  card.setAttribute("aria-labelledby", titleId);
 
   const safeTitle = escapeHTML(item.title || "Untitled Paper");
-  const metaLineParts = [];
-  if (item.authors_abbrev) metaLineParts.push(escapeHTML(item.authors_abbrev));
-  if (item.year) metaLineParts.push(escapeHTML(item.year));
-  const primaryMeta = metaLineParts.join(" • ");
-  const venueMeta = item.venue ? escapeHTML(item.venue) : "";
-  const cardMetaParts = [];
-  if (primaryMeta) {
-    cardMetaParts.push(`<span class="card-meta-primary">${primaryMeta}</span>`);
-  }
-  if (venueMeta) {
-    cardMetaParts.push(`<span class="card-meta-venue">${venueMeta}</span>`);
-  }
-  const cardMetaHTML = cardMetaParts.join("");
-
-  const filterTags = createCombinedTagSection(item);
-
-  const abstractSection = createDetailTextSection("Abstract", item.abstract);
-  const infoSections = INFO_KEYS.map((key) =>
-    createDetailTextSection(infoLabelsMap[key], item[key])
-  )
-    .filter(Boolean)
-    .join("");
-
-  const expandedContent = [abstractSection, infoSections].filter(Boolean).join("");
-  const expandedDetails = expandedContent
-    ? `<div class="expanded-details">${expandedContent}</div>`
+  const cardMetaHTML = createBylineHTML(item);
+  const cardSettings = getCardSettings();
+  const cardSummary = cardSettings ? createCardSummary(item, cardSettings) : "";
+  const filterTags = cardSettings ? "" : createCombinedTagSection(item);
+  const badgeHTML = createBadgeHTML(item);
+  const doiLink = createAccessLinkHTML(item);
+  const headerActions = badgeHTML || doiLink
+    ? `<div class="card-header-actions">${badgeHTML}${doiLink}</div>`
     : "";
-
-  const doiURL = item.doi_link ? item.doi_link.trim() : "";
-  const hasDOI = doiURL !== "" && /^https?:\/\//.test(doiURL);
 
   card.innerHTML = `
     <div class="card-header">
-      <div>${cardMetaHTML ? `<p class="card-meta">${cardMetaHTML}</p>` : ""}</div>
-      ${hasDOI ? `<div class="doi-flag" tabindex="0" role="button" aria-label="Open paper in new tab">Access Paper</div>` : ""}
+      ${cardMetaHTML ? `<p class="card-meta">${cardMetaHTML}</p>` : "<span></span>"}
+      ${headerActions}
     </div>
-    <div class="card-title">${safeTitle}</div>
+    <h3 class="card-title" id="${titleId}">
+      <button type="button" class="card-toggle" aria-haspopup="dialog" title="${safeTitle}">${safeTitle}</button>
+    </h3>
+    ${cardSummary}
     ${filterTags ? `<div class="card-tags">${filterTags}</div>` : ""}
-    ${expandedDetails}
   `;
 
+  const openButton = card.querySelector(".card-toggle");
+  const openDetail = () => {
+    if (window.StudyDetail) window.StudyDetail.open(uid, openButton);
+  };
+
+  openButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openDetail();
+  });
+
   card.addEventListener("click", (event) => {
-    if (event.target.classList.contains("doi-flag")) return;
-    expandedCardKey = expandedCardKey === cardKey ? null : cardKey;
-    renderCards(database, filterLabels, infoLabels);
+    if (event.target.closest("a, button")) return;
+    // Don't open when the user is selecting text to copy it
+    const selection = window.getSelection ? window.getSelection().toString() : "";
+    if (selection.length > 0) return;
+    openDetail();
   });
-
-  card.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      card.click();
-    }
-  });
-
-  if (hasDOI) {
-    const doiFlag = card.querySelector(".doi-flag");
-    doiFlag?.addEventListener("click", (event) => {
-      event.stopPropagation();
-      window.open(doiURL, "_blank");
-    });
-    doiFlag?.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        window.open(doiURL, "_blank");
-      }
-    });
-  }
 
   return card;
 }
 
-function getCardKey(item) {
-  return [
-    item.title || "",
-    item.authors_abbrev || "",
-    item.year || "",
-    item.doi_link || ""
-  ].join("::");
+// "Yan et al. • 2021" on one line, journal in italics on the next
+function createBylineHTML(item) {
+  const primary = [item.authors_abbrev, item.year].filter(Boolean).map(escapeHTML).join(" • ");
+  const parts = [];
+  if (primary) parts.push(`<span class="card-meta-primary">${primary}</span>`);
+  if (item.venue) parts.push(`<span class="card-meta-venue" title="${escapeHTML(item.venue)}">${escapeHTML(item.venue)}</span>`);
+  return parts.join("");
+}
+
+// Badge for articles whose "badge" column is TRUE.
+//   compact (cards): with "icon" + "iconOnly" in config, just the icon in a small circle;
+//     the description is its alt text and hover tooltip.
+//   full (study panel): icon plus the description written out, since touch screens
+//     have no hover to reveal a tooltip.
+function createBadgeHTML(item, { variant = "compact" } = {}) {
+  if (!badgeSettings || item.badge !== true) return "";
+  const label = escapeHTML(badgeSettings.label);
+  const description = badgeSettings.description ? escapeHTML(badgeSettings.description) : "";
+  const fullText = description || label;
+  const iconSrc = badgeSettings.icon ? escapeHTML(badgeSettings.icon) : "";
+
+  if (variant === "full") {
+    const icon = iconSrc
+      ? `<img class="card-badge__icon" src="${iconSrc}" alt="" width="20" height="20">`
+      : `<i class="bi bi-patch-check-fill" aria-hidden="true"></i>`;
+    return `<span class="card-badge card-badge--full">${icon}${fullText}</span>`;
+  }
+
+  if (iconSrc && badgeSettings.iconOnly) {
+    return `<span class="card-badge card-badge--icon" title="${fullText}"><img class="card-badge__icon" src="${iconSrc}" alt="${label}: ${fullText}" width="20" height="20"></span>`;
+  }
+
+  const icon = iconSrc
+    ? `<img class="card-badge__icon" src="${iconSrc}" alt="" width="16" height="16">`
+    : `<i class="bi bi-patch-check-fill" aria-hidden="true"></i>`;
+  return `<span class="card-badge"${description ? ` title="${description}"` : ""}>${icon}${label}${description ? `<span class="visually-hidden">: ${description}</span>` : ""}</span>`;
+}
+
+function getAccessURL(item) {
+  const url = item.doi_link ? item.doi_link.trim() : "";
+  return /^https?:\/\//.test(url) ? url : "";
+}
+
+function createAccessLinkHTML(item) {
+  const url = getAccessURL(item);
+  if (!url) return "";
+  const safeTitle = escapeHTML(item.title || "this article");
+  return `<a class="doi-flag" href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">Access Paper<span class="visually-hidden"> for ${safeTitle} (opens in a new tab)</span><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a>`;
+}
+
+/*-------------------------------------------------------------------
+  # CARD SUMMARY ("card" in config.json)
+  Cards carry only what helps people find and sort studies: the filter
+  fields. Everything else (participants, location, methods...) is in the
+  study panel.
+    "fields":  filter keys shown as labelled lines, e.g. Diagnosis: Cancer
+    "tags":    one filter key shown as pills (e.g. outcomes)
+    "maxTags": pills shown before "+N more"
+  Values matching an active filter are highlighted, and matching pills are
+  moved to the front so they are never hidden behind "+N more".
+  Without a "card" section, cards fall back to the template's merged tags.
+-------------------------------------------------------------------*/
+function getCardSettings() {
+  const card = appConfig?.card;
+  if (!isObject(card)) return null;
+  const known = new Set(FILTER_KEYS);
+  const fields = Array.isArray(card.fields) ? card.fields.filter((key) => known.has(key)) : [];
+  const tags = known.has(card.tags) ? card.tags : null;
+  // optional hard cap on pills; by default as many as fit in "tagRows" rows are shown
+  const maxTags = Number.isInteger(card.maxTags) && card.maxTags > 0 ? card.maxTags : Infinity;
+  const tagRows = Number.isInteger(card.tagRows) && card.tagRows > 0 ? card.tagRows : 2;
+  return fields.length || tags ? { fields, tags, maxTags, tagRows } : null;
+}
+
+function createCardSummary(item, { fields, tags, maxTags, tagRows }) {
+  const isMatch = (key, value) => (activeFilters[key] || []).includes(value);
+  const renderValue = (key, value) => {
+    const text = escapeHTML(getDisplayTagValue(value) || value);
+    return isMatch(key, value)
+      ? `<mark class="card-match">${text}<span class="visually-hidden"> (matches your filter)</span></mark>`
+      : `<span class="card-value">${text}</span>`;
+  };
+
+  const facts = fields
+    .map((key) => {
+      const values = getItemValues(item[key]);
+      const label = escapeHTML(filterLabels[key] || key);
+      // Always render the line (with "—" when empty) so every card has the same rows
+      if (values.length === 0) {
+        return `
+        <div class="card-fact">
+          <dt>${label}</dt>
+          <dd class="card-fact--empty"><span aria-hidden="true">—</span><span class="visually-hidden">Not reported</span></dd>
+        </div>`;
+      }
+      const fullText = escapeHTML(values.map((value) => getDisplayTagValue(value) || value).join(", "));
+      return `
+        <div class="card-fact">
+          <dt>${label}</dt>
+          <dd title="${fullText}">${values.map((value) => renderValue(key, value)).join('<span class="card-sep" aria-hidden="true"> · </span>')}</dd>
+        </div>`;
+    })
+    .join("");
+
+  let pills = "";
+  if (tags) {
+    const values = getItemValues(item[tags]);
+    // matches first, then the rest in their original order
+    const ordered = [...values.filter((v) => isMatch(tags, v)), ...values.filter((v) => !isMatch(tags, v))];
+    const shown = ordered.slice(0, maxTags);
+    const label = escapeHTML(filterLabels[tags] || tags);
+    // All pills are rendered; fitCardPills() hides the ones that don't fit in
+    // `tagRows` rows and updates "+N more". The block always reserves those rows.
+    pills = `
+      <ul class="tag-container card-outcomes" aria-label="${label}" data-tag-rows="${tagRows}" data-total="${ordered.length}" style="--tag-rows: ${tagRows}">
+        ${shown.map((value) => `<li class="tag${isMatch(tags, value) ? " tag--match" : ""}">${renderValue(tags, value)}</li>`).join("")}
+        <li class="tag-more" hidden></li>
+      </ul>`;
+  }
+
+  if (!facts && !pills) return "";
+  return `
+    <div class="card-summary">
+      ${facts ? `<dl class="card-facts">${facts}</dl>` : ""}
+      ${pills}
+    </div>`;
 }
 
 function createTagSection(label, values) {
@@ -797,19 +1278,21 @@ function createTagSection(label, values) {
   if (tags.length === 0) return "";
   const safeLabel = label ? escapeHTML(label) : "";
   const tagsHTML = tags
-    .map((value) => `<span class="tag">${escapeHTML(value)}</span>`)
+    .map((value) => `<li class="tag">${escapeHTML(value)}</li>`)
     .join("");
   const heading = safeLabel ? `${safeLabel}:` : "";
   return `
     <div class="tag-section">
       <div class="tag-heading">${heading}</div>
-      <div class="tag-container">${tagsHTML}</div>
+      <ul class="tag-container">${tagsHTML}</ul>
     </div>
   `;
 }
 
 function createCombinedTagSection(item) {
-  const allValues = FILTER_KEYS.flatMap((key) => getItemValues(item[key]));
+  const allValues = FILTER_KEYS
+    .filter((key) => key !== BADGE_FILTER_KEY)
+    .flatMap((key) => getItemValues(item[key]));
   const seen = new Set();
   const tags = [];
 
@@ -826,21 +1309,107 @@ function createCombinedTagSection(item) {
 
   const sortedTags = tags.sort((a, b) => a.localeCompare(b));
 
-  return `<div class="tag-container">${sortedTags
-    .map((tag) => `<span class="tag">${escapeHTML(tag)}</span>`)
-    .join("")}</div>`;
+  return `<ul class="tag-container" aria-label="Tags">${sortedTags
+    .map((tag) => `<li class="tag">${escapeHTML(tag)}</li>`)
+    .join("")}</ul>`;
 }
 
-function createDetailTextSection(label, value) {
+// One label/value pair inside the card's <dl>. Trailing colons in config labels
+// (e.g. "Methods:") are dropped because the layout already separates label and value.
+// fieldConfig is the field's entry in config.json "infoFields". Optional formats:
+//   "counts": a "Type=n, Type=n" value becomes a small table (see createCountsTable)
+//   "list":   a semicolon-separated value becomes a bulleted inline list (see createValueList)
+function createDetailTextSection(label, value, fieldConfig = {}) {
   if (!value || value.trim() === "" || value.trim() === "-") return "";
-  const safeValue = escapeHTML(value.trim());
-  const safeLabel = label ? escapeHTML(label) : "";
-  const heading = safeLabel ? `${safeLabel}:` : "";
+  const cleanLabel = typeof label === "string" ? label.trim().replace(/:+$/, "") : "";
+  const safeLabel = escapeHTML(cleanLabel);
+
+  let content = "";
+  if (fieldConfig?.format === "counts") {
+    content = createCountsTable(value, cleanLabel, fieldConfig);
+  } else if (fieldConfig?.format === "list") {
+    content = createValueList(value);
+  }
+  content = content || escapeHTML(value.trim());
+
   return `
-    <div class="tag-section detail-text">
-      <div class="detail-heading">${heading}</div>
-      <div class="tag-container">${safeValue}</div>
+    <div class="detail-item">
+      <dt class="detail-heading">${safeLabel}</dt>
+      <dd class="detail-value">${content}</dd>
     </div>
+  `;
+}
+
+// "first day of camp; last day of camp" -> a list whose items CSS shows inline with
+// bullet markers and an initial capital, so no semicolons are visible.
+function createValueList(value) {
+  const items = getItemValues(value);
+  if (items.length === 0) return "";
+  return `<ul class="value-list">${items
+    .map((item) => `<li>${escapeHTML(item)}</li>`)
+    .join("")}</ul>`;
+}
+
+// Parses "Campers=16, Parent Campers=11" into [{ name, count }]. Returns null if any
+// entry lacks an "=", so a malformed cell is shown as plain text instead of being lost.
+function parseCountsValue(value) {
+  const entries = String(value)
+    // split only on commas/semicolons that start a new "Name=" entry, so "1,200" stays whole
+    .split(/[,;](?=[^,;=]+=)/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const separator = part.lastIndexOf("=");
+      if (separator <= 0) return null;
+      return {
+        name: part.slice(0, separator).trim(),
+        count: part.slice(separator + 1).trim()
+      };
+    });
+
+  if (entries.length === 0 || entries.some((entry) => !entry || !entry.name)) return null;
+  return entries;
+}
+
+// Two-column table: type | n. Counts that aren't numbers (e.g. "N/A") show as
+// "not reported". A total row is added when there are 2+ rows and every count is a number.
+function createCountsTable(value, label, fieldConfig = {}) {
+  const entries = parseCountsValue(value);
+  if (!entries) return "";
+
+  const nameHeading = escapeHTML(fieldConfig.nameHeading || "Type");
+  // Optional "countHeadingSpoken" gives screen readers a clearer name for a symbol
+  // heading such as "#" (otherwise read aloud as "number sign" or "pound").
+  const countHeadingText = escapeHTML(fieldConfig.countHeading || "n");
+  const countHeading = fieldConfig.countHeadingSpoken
+    ? `<span aria-hidden="true">${countHeadingText}</span><span class="visually-hidden">${escapeHTML(fieldConfig.countHeadingSpoken)}</span>`
+    : countHeadingText;
+  const isNumber = (count) => /^\d+(\.\d+)?$/.test(count.replace(/,/g, ""));
+
+  const rows = entries
+    .map(({ name, count }) => {
+      const countCell = isNumber(count)
+        ? escapeHTML(count)
+        : `<span class="counts-missing">not reported</span>`;
+      return `<tr><th scope="row">${escapeHTML(name)}</th><td>${countCell}</td></tr>`;
+    })
+    .join("");
+
+  const allNumeric = entries.every(({ count }) => isNumber(count));
+  const total = allNumeric && entries.length > 1
+    ? entries.reduce((sum, { count }) => sum + Number(count.replace(/,/g, "")), 0)
+    : null;
+  const footer = total !== null
+    ? `<tfoot><tr><th scope="row">Total</th><td>${total.toLocaleString("en-US")}</td></tr></tfoot>`
+    : "";
+
+  return `
+    <table class="counts-table">
+      <caption class="visually-hidden">${escapeHTML(label)}</caption>
+      <thead><tr><th scope="col">${nameHeading}</th><th scope="col">${countHeading}</th></tr></thead>
+      <tbody>${rows}</tbody>
+      ${footer}
+    </table>
   `;
 }
 
@@ -946,14 +1515,12 @@ function updateFilterCounts() {
     });
   }
 
-  scheduleRefitAllFilterTexts();
 }
 
 function handleFilterGroupToggle(key, isEnabled) {
   setFilterGroupState(key, isEnabled);
 
-  expandedCardKey = null;
-  renderCards(database, filterLabels, infoLabels);
+  renderCards(database);
   updateFilterCounts();
 }
 
@@ -969,12 +1536,8 @@ function setFilterGroupState(key, isEnabled) {
   }
 
   if (toggleRow) {
+    // Visual "off" styling only: the switch itself stays operable, so no aria-disabled
     toggleRow.classList.toggle("filter-toggle-row--disabled", !isEnabled);
-    if (isEnabled) {
-      toggleRow.removeAttribute("aria-disabled");
-    } else {
-      toggleRow.setAttribute("aria-disabled", "true");
-    }
   }
 
   if (!group) return;
@@ -1005,15 +1568,13 @@ function setFilterGroupState(key, isEnabled) {
     if (!isEnabled && Object.prototype.hasOwnProperty.call(activeFilters, key)) {
       activeFilters[key] = [];
     }
-    scheduleRefitAllFilterTexts();
-    return;
+      return;
   }
 
   setVenueFilterEnabledState(isEnabled);
   if (!isEnabled) {
     resetVenueFilters();
   }
-  scheduleRefitAllFilterTexts();
 }
 
 function initializeVenueFilters(data) {
@@ -1061,7 +1622,6 @@ function initializeVenueFilters(data) {
     checkbox.id = checkboxId;
     checkbox.checked = true;
     checkbox.dataset.venue = option.normalized;
-    checkbox.setAttribute("aria-label", `${VENUE_FILTER_LABEL}: ${option.label}`);
     checkbox.addEventListener("change", (event) => {
       handleVenueCheckboxChange(option.normalized, event.target.checked);
     });
@@ -1086,7 +1646,6 @@ function initializeVenueFilters(data) {
 
   const isEnabled = filterVisibility[VENUE_FILTER_KEY] !== false;
   setFilterGroupState(VENUE_FILTER_KEY, isEnabled);
-  scheduleFilterOptionFit(venueContainer);
 }
 
 function resetVenueFilters() {
@@ -1122,8 +1681,7 @@ function handleVenueCheckboxChange(normalizedName, isChecked) {
     activeVenues.delete(normalizedName);
   }
 
-  expandedCardKey = null;
-  renderCards(database, filterLabels, infoLabels);
+  renderCards(database);
   debouncedUpdateFilterCounts();
 }
 
@@ -1154,8 +1712,8 @@ function setupResetButton() {
       });
 
     resetVenueFilters();
-    expandedCardKey = null;
-    renderCards(database, filterLabels, infoLabels);
+    syncURLWithFilters();
+    renderCards(database);
     updateFilterCounts();
   });
 }
@@ -1165,22 +1723,67 @@ function setupFilterToggle() {
   const filtersSection = document.querySelector(".filters");
   if (!toggleButton || !filtersSection) return;
 
+  if (!filtersSection.id) filtersSection.id = "filters-panel";
+  toggleButton.setAttribute("aria-controls", filtersSection.id);
+
+  const setCollapsed = (isCollapsed) => {
+    filtersSection.hidden = isCollapsed;
+    filtersSection.classList.toggle("collapsed", isCollapsed);
+    toggleButton.setAttribute("aria-expanded", String(!isCollapsed));
+    toggleButton.innerHTML = isCollapsed
+      ? '<i class="bi bi-arrow-down" aria-hidden="true"></i> Show Filters'
+      : '<i class="bi bi-arrow-up" aria-hidden="true"></i> Hide Filters';
+  };
+
+  // Start collapsed on small screens so the articles are visible without scrolling
+  setCollapsed(window.matchMedia(MOBILE_FILTERS_QUERY).matches);
+
   toggleButton.addEventListener("click", () => {
-    const isCollapsed = filtersSection.classList.toggle("collapsed");
-    if (isCollapsed) {
-      toggleButton.innerHTML = '<i id="arrow-icon" class="bi bi-arrow-down"></i> Show Filters';
-    } else {
-      toggleButton.innerHTML = '<i id="arrow-icon" class="bi bi-arrow-up"></i> Hide Filters';
+    setCollapsed(!filtersSection.hidden);
+  });
+}
+
+// Floating "Filters" button: appears once the filter panel has scrolled out of view
+// and brings the user back to it (opening it first if it was collapsed).
+function setupBackToFilters() {
+  const button = document.getElementById("back-to-filters");
+  const filtersSection = document.querySelector(".filters-section");
+  const toggleButton = document.getElementById("toggle-filters");
+  const filtersPanel = document.querySelector(".filters");
+  if (!button || !filtersSection || typeof IntersectionObserver === "undefined") return;
+
+  new IntersectionObserver(([entry]) => {
+    const scrolledPast = !entry.isIntersecting && entry.boundingClientRect.bottom < 0;
+    button.hidden = !scrolledPast;
+  }).observe(filtersSection);
+
+  button.addEventListener("click", () => {
+    if (filtersPanel?.hidden) {
+      toggleButton?.click();
     }
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    filtersSection.scrollIntoView({ block: "start", behavior: reduceMotion ? "auto" : "smooth" });
+    const focusTarget = toggleButton || filtersSection.querySelector(".filter-pill, input, button");
+    focusTarget?.focus({ preventScroll: true });
   });
 }
 
 async function loadConfig() {
   let mergedConfig = cloneObject(defaultConfig);
+  configuredFilters = {};
+  hasExplicitFilterConfig = false;
+  configuredInfoFields = {};
+  hasExplicitInfoConfig = false;
   try {
     const response = await fetch("assets/config.json", { cache: "no-store" });
     if (!response.ok) throw new Error("Config not found");
     const userConfig = await response.json();
+    hasExplicitFilterConfig = Object.prototype.hasOwnProperty.call(userConfig, "filters");
+    configuredFilters = hasExplicitFilterConfig && isObject(userConfig.filters)
+      ? cloneObject(userConfig.filters)
+      : {};
+    hasExplicitInfoConfig = isObject(userConfig.infoFields);
+    configuredInfoFields = hasExplicitInfoConfig ? cloneObject(userConfig.infoFields) : {};
     mergedConfig = mergeDeep(defaultConfig, userConfig);
   } catch (error) {
     console.warn("Using default configuration due to error loading config:", error);
@@ -1364,3 +1967,32 @@ function decodeEntities(encodedString) {
   textarea.innerHTML = encodedString;
   return textarea.value;
 }
+
+/*-------------------------------------------------------------------
+  # LitDB: read-only interface for other views
+  The study panel (study-detail.js) uses this, and future views such as
+  report export or charts should too, rather than reaching into this file's
+  internals. Available once the "litdb:ready" event has fired on document.
+-------------------------------------------------------------------*/
+window.LitDB = {
+  // data
+  getRecords: () => database.slice(),
+  getFilteredRecords: () => getFilteredData(database),
+  getRecordByUid: (uid) => database.find((record) => record._uid === uid) || null,
+  getRecordByStudyId: (studyId) => database.find((record) => record.studyId === String(studyId)) || null,
+  getActiveFilters: () => cloneObject(activeFilters),
+  // field definitions
+  getFilterKeys: () => FILTER_KEYS.filter((key) => key !== BADGE_FILTER_KEY),
+  getFilterLabel: (key) => filterLabels[key] || key,
+  getInfoKeys: () => INFO_KEYS.slice(),
+  getInfoLabel: (key) => infoLabels[key] || key,
+  getInfoFieldConfig: (key) => appConfig?.infoFields?.[key] || {},
+  // shared helpers so every view formats values the same way
+  getItemValues,
+  getDisplayTagValue,
+  escapeHTML,
+  createBylineHTML,
+  createBadgeHTML,
+  createAccessLinkHTML,
+  createDetailTextSection
+};
