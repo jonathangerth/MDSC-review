@@ -406,15 +406,14 @@ function appendDecadeFilters(records) {
   });
 }
 
-// Reads a TRUE/FALSE spreadsheet cell. Returns true, false, or null when the cell is
-// blank or unrecognised (a blank cell counts as "not yet coded", not as "no").
+// Reads a yes/no spreadsheet cell. Returns false for FALSE/NO/N/0, null when blank
+// (a blank cell counts as "not yet coded", not as "no"), and true for anything else.
 function parseBooleanCell(value) {
   const normalized = String(value ?? "").trim().toLowerCase();
   if (normalized === "") return null;
-  if (["true", "yes", "y", "1", "x"].includes(normalized)) return true;
   if (["false", "no", "n", "0"].includes(normalized)) return false;
-  console.warn(`Unrecognised value "${value}" in the ${BADGE_COLUMN} column; use TRUE or FALSE.`);
-  return null;
+  // Any other filled-in cell counts as yes: TRUE/YES/X, or a code such as "SFCN"
+  return true;
 }
 
 function resolveBadgeSettings(config) {
@@ -1236,7 +1235,7 @@ function createAccessLinkHTML(item) {
   const url = getAccessURL(item);
   if (!url) return "";
   const safeTitle = escapeHTML(item.title || "this article");
-  return `<a class="doi-flag" href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">Access Paper<span class="visually-hidden"> for ${safeTitle} (opens in a new tab)</span><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a>`;
+  return `<a class="doi-flag" href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">Access<span class="visually-hidden"> paper for ${safeTitle} (opens in a new tab)</span><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a>`;
 }
 
 /*-------------------------------------------------------------------
@@ -1363,14 +1362,16 @@ function createCombinedTagSection(item) {
 // fieldConfig is the field's entry in config.json "infoFields". Optional formats:
 //   "counts": a "Type=n, Type=n" value becomes a small table (see createCountsTable)
 //   "list":   a semicolon-separated value becomes a bulleted inline list (see createValueList)
-function createDetailTextSection(label, value, fieldConfig = {}) {
+// record is the whole article; a counts table uses it to add a column from another
+// field (see getMergedColumn).
+function createDetailTextSection(label, value, fieldConfig = {}, record = null) {
   if (!value || value.trim() === "" || value.trim() === "-") return "";
   const cleanLabel = typeof label === "string" ? label.trim().replace(/:+$/, "") : "";
   const safeLabel = escapeHTML(cleanLabel);
 
   let content = "";
   if (fieldConfig?.format === "counts") {
-    content = createCountsTable(value, cleanLabel, fieldConfig);
+    content = createCountsTable(value, cleanLabel, fieldConfig, getMergedColumn(fieldConfig, record, value));
   } else if (fieldConfig?.format === "list") {
     content = createValueList(value);
   }
@@ -1415,9 +1416,40 @@ function parseCountsValue(value) {
   return entries;
 }
 
-// Two-column table: type | n. Counts that aren't numbers (e.g. "N/A") show as
+/*
+  A counts field in config.json can pull another "Type=value" field into its table
+  as an extra column, e.g. Research Participants with "mergeField": "info4" and
+  "mergeHeading": "Ages" shows each group's ages beside its count. Values are
+  matched to rows by group name. Returns null (no merge) unless every entry of the
+  other field matches a row, so nothing is ever dropped.
+*/
+function getMergedColumn(fieldConfig, record, value) {
+  const mergeKey = fieldConfig?.mergeField;
+  if (!mergeKey || !record) return null;
+  const rows = parseCountsValue(value);
+  const extra = parseCountsValue(record[mergeKey] || "");
+  if (!rows || !extra) return null;
+  const names = new Set(rows.map(({ name }) => name.toLowerCase()));
+  if (!extra.every(({ name }) => names.has(name.toLowerCase()))) return null;
+  const valuesByName = new Map(extra.map(({ name, count }) => [name.toLowerCase(), count]));
+  return { heading: fieldConfig.mergeHeading || "", valuesByName };
+}
+
+// True when field `key` of this article is already shown as a column of another
+// field's table, so the study panel doesn't show it a second time.
+function isInfoFieldMerged(key, record) {
+  return INFO_KEYS.some((otherKey) => {
+    const config = appConfig?.infoFields?.[otherKey];
+    return otherKey !== key
+      && config?.format === "counts"
+      && config.mergeField === key
+      && getMergedColumn(config, record, record?.[otherKey] || "") !== null;
+  });
+}
+
+// Two-column table: type | n (plus an optional third column, see getMergedColumn). Counts that aren't numbers (e.g. "N/A") show as
 // "not reported". A total row is added when there are 2+ rows and every count is a number.
-function createCountsTable(value, label, fieldConfig = {}) {
+function createCountsTable(value, label, fieldConfig = {}, mergedColumn = null) {
   const entries = parseCountsValue(value);
   if (!entries) return "";
 
@@ -1430,27 +1462,36 @@ function createCountsTable(value, label, fieldConfig = {}) {
     : countHeadingText;
   const isNumber = (count) => /^\d+(\.\d+)?$/.test(count.replace(/,/g, ""));
 
+  const notReported = `<span class="counts-missing">not reported</span>`;
+  const mergedCell = (name) => {
+    if (!mergedColumn) return "";
+    const raw = (mergedColumn.valuesByName.get(name.toLowerCase()) || "").trim();
+    const shown = raw && !/^(n\/?a|-)$/i.test(raw) ? escapeHTML(raw) : notReported;
+    return `<td class="counts-table__extra">${shown}</td>`;
+  };
+
   const rows = entries
     .map(({ name, count }) => {
-      const countCell = isNumber(count)
-        ? escapeHTML(count)
-        : `<span class="counts-missing">not reported</span>`;
-      return `<tr><th scope="row">${escapeHTML(name)}</th><td>${countCell}</td></tr>`;
+      const countCell = isNumber(count) ? escapeHTML(count) : notReported;
+      return `<tr><th scope="row">${escapeHTML(name)}</th><td>${countCell}</td>${mergedCell(name)}</tr>`;
     })
     .join("");
+  const extraHeading = mergedColumn
+    ? `<th scope="col" class="counts-table__extra">${escapeHTML(mergedColumn.heading)}</th>`
+    : "";
 
   const allNumeric = entries.every(({ count }) => isNumber(count));
   const total = allNumeric && entries.length > 1
     ? entries.reduce((sum, { count }) => sum + Number(count.replace(/,/g, "")), 0)
     : null;
   const footer = total !== null
-    ? `<tfoot><tr><th scope="row">Total</th><td>${total.toLocaleString("en-US")}</td></tr></tfoot>`
+    ? `<tfoot><tr><th scope="row">Total</th><td>${total.toLocaleString("en-US")}</td>${mergedColumn ? "<td></td>" : ""}</tr></tfoot>`
     : "";
 
   return `
     <table class="counts-table">
       <caption class="visually-hidden">${escapeHTML(label)}</caption>
-      <thead><tr><th scope="col">${nameHeading}</th><th scope="col">${countHeading}</th></tr></thead>
+      <thead><tr><th scope="col">${nameHeading}</th><th scope="col">${countHeading}</th>${extraHeading}</tr></thead>
       <tbody>${rows}</tbody>
       ${footer}
     </table>
@@ -2073,6 +2114,7 @@ window.LitDB = {
   getInfoKeys: () => INFO_KEYS.slice(),
   getInfoLabel: (key) => infoLabels[key] || key,
   getInfoFieldConfig: (key) => appConfig?.infoFields?.[key] || {},
+  isInfoFieldMerged,
   // shared helpers so every view formats values the same way
   getItemValues,
   getDisplayTagValue,

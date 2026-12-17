@@ -172,9 +172,11 @@
 
     const detailItems = [
       db.createDetailTextSection("Abstract", record.abstract),
-      ...db.getInfoKeys().map((key) =>
-        db.createDetailTextSection(db.getInfoLabel(key), record[key], db.getInfoFieldConfig(key))
-      )
+      ...db.getInfoKeys()
+        .filter((key) => !db.isInfoFieldMerged(key, record))
+        .map((key) =>
+          db.createDetailTextSection(db.getInfoLabel(key), record[key], db.getInfoFieldConfig(key), record)
+        )
     ].filter(Boolean).join("");
 
     // Study characteristics grouped by filter category (Diagnosis, Study Type, ...)
