@@ -99,6 +99,20 @@ body {
   font-weight: 700;
 }
 
+/* Phones: center the flag and button over the centered title, and let a
+   wrapped flag keep tidy corners */
+@media (max-width: 600px) {
+  .database-hero .hero-meta {
+    justify-content: center;
+  }
+
+  .database-hero .release-flag {
+    border-radius: 14px;
+    font-size: 0.75rem;
+    text-align: center;
+  }
+}
+
 .database-hero .feedback-btn {
   display: inline-flex;
   align-items: center;
@@ -605,8 +619,9 @@ body {
 
   .filter-bar > .filter-button {
     flex: 0 0 auto;
-    align-self: flex-start;
-    padding: 10px 20px;
+    align-self: center;
+    width: 52px;
+    padding: 0;
   }
 
   .database-card {
