@@ -120,6 +120,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   setupActiveFilterChips();
   setupStickyOffset();
   setupFilterToggle();
+  setupFilterScrollHints();
   setupBackToFilters();
 
   document.dispatchEvent(new CustomEvent("litdb:ready"));
@@ -758,17 +759,31 @@ function setDropdownOpen(wrapper, open) {
     popover.style.width = "";
 
     if (window.matchMedia("(max-width: 600px)").matches) {
-      // Phones: open directly under the pill, spanning the full width of the filter bar
-      const bar = wrapper.closest(".filter-bar") || wrapper.parentElement;
-      const barRect = bar.getBoundingClientRect();
-      const wrapperRect = wrapper.getBoundingClientRect();
-      popover.style.left = `${barRect.left - wrapperRect.left}px`;
-      popover.style.width = `${barRect.width}px`;
+      // Phones: the pills sit in one swipeable row and CSS opens the popover under
+      // that row at full width; make sure the pill that opened it is fully in view
+      button.scrollIntoView({ block: "nearest", inline: "nearest" });
     } else if (popover.getBoundingClientRect().right > window.innerWidth - 8) {
       // Keep the popover inside the window: align it to the pill's right edge instead
       popover.classList.add("filter-popover--align-right");
     }
   }
+}
+
+/*
+  Phones show the filter pills as one swipeable row. These classes fade the
+  row's edges only while there are more pills to scroll to on that side.
+*/
+function setupFilterScrollHints() {
+  const row = document.querySelector(".filter-card-grid.filter-dropdowns");
+  if (!row) return;
+  const update = () => {
+    const maxScroll = row.scrollWidth - row.clientWidth;
+    row.classList.toggle("can-scroll-start", row.scrollLeft > 2);
+    row.classList.toggle("can-scroll-end", row.scrollLeft < maxScroll - 2);
+  };
+  row.addEventListener("scroll", update, { passive: true });
+  new ResizeObserver(update).observe(row);
+  update();
 }
 
 function setupDropdownOutsideClick() {

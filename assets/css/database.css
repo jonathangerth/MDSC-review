@@ -1378,20 +1378,86 @@ body.has-open-dialog {
   }
 }
 
+/*
+  Phones: the pills form one row you swipe sideways, each pill as wide as its
+  full label (nothing truncated, nothing wrapped). Reset sits at the end of the
+  row as an icon button; its full name stays available to screen readers.
+*/
 @media (max-width: 600px) {
   .filter-bar {
-    flex-direction: column;
-    align-items: stretch;
+    align-items: center;
+    gap: 8px;
   }
 
+  .filter-card-grid.filter-dropdowns {
+    flex-wrap: nowrap;
+    gap: 8px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 4px; /* matches the padding, so snapping doesn't nudge the row */
+    scrollbar-width: none;
+    /* room so focus outlines aren't clipped by the scroll area */
+    padding: 4px;
+    margin: -4px;
+    --fade-start: 0px;
+    --fade-end: 0px;
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+  }
+
+  .filter-card-grid.filter-dropdowns::-webkit-scrollbar {
+    display: none;
+  }
+
+  .filter-card-grid.filter-dropdowns.can-scroll-start {
+    --fade-start: 28px;
+  }
+
+  .filter-card-grid.filter-dropdowns.can-scroll-end {
+    --fade-end: 28px;
+  }
+
+  /* the edge fade would also hide an open popover, so drop it while one is open */
+  .filter-card-grid.filter-dropdowns:has(.is-open) {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  /* static, so the popover is placed against the whole filter bar and
+     isn't clipped by the scrolling row */
   .filter-group.filter-dropdown {
-    flex: 1 1 140px;
+    position: static;
+    flex: 0 0 auto;
+    scroll-snap-align: start;
   }
 
-  /* database.js positions it under the pill at the filter bar's full width */
+  .filter-pill__label {
+    overflow: visible;
+  }
+
   .filter-popover {
+    left: 0;
+    right: 0;
+    width: auto;
     min-width: 0;
     max-width: none;
+  }
+
+  .filter-bar > #reset-filters {
+    justify-content: center;
+    min-width: 44px;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .filter-bar > #reset-filters .reset-filters__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
 }
 
