@@ -1216,9 +1216,20 @@ function createBadgeHTML(item, { variant = "compact" } = {}) {
   return `<span class="card-badge"${description ? ` title="${description}"` : ""}>${icon}${label}${description ? `<span class="visually-hidden">: ${description}</span>` : ""}</span>`;
 }
 
+/*
+  The doi_link column may hold a full URL (https://…), a bare DOI
+  (10.1016/j.childyouth.2020.105000), or a DOI written as "doi:10…" or
+  "doi.org/10…". DOIs are turned into https://doi.org/ links.
+*/
 function getAccessURL(item) {
-  const url = item.doi_link ? item.doi_link.trim() : "";
-  return /^https?:\/\//.test(url) ? url : "";
+  const value = item.doi_link ? item.doi_link.trim() : "";
+  if (!value) return "";
+  if (/^https?:\/\//i.test(value)) return value;
+  const doi = value.replace(/^(?:doi:\s*|(?:dx\.)?doi\.org\/)/i, "");
+  if (/^10\.\d{4,}\/\S+$/.test(doi)) {
+    return `https://doi.org/${doi.split("/").map(encodeURIComponent).join("/")}`;
+  }
+  return "";
 }
 
 function createAccessLinkHTML(item) {
