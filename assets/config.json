@@ -43,7 +43,9 @@
       "format": "counts",
       "nameHeading": "Participant",
       "countHeading": "#",
-      "countHeadingSpoken": "Number of participants"
+      "countHeadingSpoken": "Number of participants",
+      "mergeField": "info4",
+      "mergeHeading": "Ages"
     },
     "info4": {
       "label": "Participant Ages"

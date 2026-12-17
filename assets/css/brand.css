@@ -488,18 +488,36 @@ body {
   border-radius: 50%;
 }
 
+/* Smiley badge and Access link side by side, so cards with both keep the same height */
+.card-header-actions {
+  flex-direction: row;
+  align-items: center;
+}
+
+/* "Access" link: a light outlined pill so it doesn't compete with the card */
 .doi-flag {
-  padding: 5px 12px;
-  background: var(--sf-blue);
+  gap: 5px;
+  padding: 3px 10px;
+  background: transparent;
+  color: var(--sf-blue);
+  border: 1px solid var(--sf-blue-middle);
   border-radius: 100px;
   font-weight: 500;
   letter-spacing: 0;
   text-transform: none;
+  text-decoration: none;
   font-size: 0.8125rem;
 }
 
-.doi-flag:hover {
-  background: var(--sf-navy);
+.doi-flag .bi {
+  font-size: 0.75rem;
+}
+
+.doi-flag:hover,
+.doi-flag:focus-visible {
+  background: var(--sf-surface);
+  color: var(--sf-navy);
+  border-color: var(--sf-blue);
 }
 
 .no-results {

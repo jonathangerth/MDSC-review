@@ -815,12 +815,20 @@ HERO SECTION
 }
 
 /* Count column (heading and numbers) right-aligned so digits line up */
-.counts-table thead th:last-child,
+.counts-table thead th:nth-child(2),
 .counts-table td {
   text-align: right;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   white-space: nowrap;
+}
+
+/* Optional merged column (e.g. Ages): left-aligned text, set apart from the counts */
+.counts-table th.counts-table__extra,
+.counts-table td.counts-table__extra {
+  text-align: left;
+  font-weight: 400;
+  padding-left: 16px;
 }
 
 .counts-table tfoot th,
