@@ -105,6 +105,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     _uid: index,
     studyId: (record.id || "").trim() || String(index + 1)
   }));
+  database.sort(compareRecords);
 
   generateFilters(database, filterLabels);
   if (isVenueFilterEnabled()) {
@@ -176,7 +177,7 @@ async function loadDatabase() {
         };
 
         csvFilterKeys.forEach((key) => {
-          record[key] = decodeEntities(getColumnValue(columns, headerMap, key));
+          record[key] = applyValueSuffix(key, decodeEntities(getColumnValue(columns, headerMap, key)));
         });
 
         INFO_KEYS.forEach((key) => {
@@ -194,6 +195,25 @@ async function loadDatabase() {
     console.error("Failed to load database:", error);
     return { records: [], filters: [] };
   }
+}
+
+/*
+  A filter in config.json can set "valueSuffix" (e.g. " days") to add a unit to
+  its numeric values, so the CSV can hold just "7" or "8-10". Only values that
+  start with a digit get it, so entries like "Varied" or "N/A" are left alone.
+*/
+function applyValueSuffix(key, rawValue) {
+  const suffix = appConfig?.filters?.[key]?.valueSuffix;
+  if (typeof suffix !== "string" || suffix.length === 0 || !rawValue) return rawValue;
+  return rawValue
+    .split(";")
+    .map((value) => {
+      const trimmed = value.trim();
+      if (!/^\d/.test(trimmed)) return trimmed;
+      if (trimmed.toLowerCase().endsWith(suffix.trim().toLowerCase())) return trimmed;
+      return trimmed + suffix;
+    })
+    .join("; ");
 }
 
 function showErrorMessage() {
@@ -880,9 +900,7 @@ function generateFilters(data, labels) {
 
     const sortedValues = key === BADGE_FILTER_KEY
       ? [badgeSettings.yesOption, badgeSettings.noOption].filter((value) => counts[value])
-      : Object.keys(counts).sort((a, b) => {
-          return getDisplayTagValue(a).localeCompare(getDisplayTagValue(b));
-        });
+      : Object.keys(counts).sort(getFilterValueComparator(key));
 
     if (sortedValues.length === 0) {
       group?.classList.add("filter-group--empty");
@@ -1437,6 +1455,48 @@ function getFilteredData(data) {
       return active.some((selected) => values.includes(selected));
     });
   });
+}
+
+/*
+  Articles are listed newest first; articles from the same year are ordered
+  alphabetically by author.
+*/
+function compareRecords(a, b) {
+  const yearA = parseInt(a.year, 10);
+  const yearB = parseInt(b.year, 10);
+  const hasA = Number.isFinite(yearA);
+  const hasB = Number.isFinite(yearB);
+  if (hasA !== hasB) return hasA ? -1 : 1; // undated articles go last
+  if (hasA && yearA !== yearB) return yearB - yearA;
+  return (a.authors_abbrev || "").localeCompare(b.authors_abbrev || "", undefined, { sensitivity: "base" });
+}
+
+/*
+  Order of the options inside a filter. A filter in config.json can list its
+  values in an "order" array (e.g. session-length ranges) to set that order by
+  hand; values not in the list follow, sorted alphabetically.
+*/
+function getFilterValueComparator(key) {
+  const configuredOrder = appConfig?.filters?.[key]?.order;
+  const rank = new Map();
+  if (Array.isArray(configuredOrder)) {
+    configuredOrder.forEach((value, index) => {
+      const normalized = getDisplayTagValue(String(value)).toLowerCase();
+      if (!rank.has(normalized)) rank.set(normalized, index);
+    });
+  }
+  return (a, b) => {
+    const displayA = getDisplayTagValue(a);
+    const displayB = getDisplayTagValue(b);
+    const rankA = rank.get(displayA.toLowerCase());
+    const rankB = rank.get(displayB.toLowerCase());
+    if (rankA !== undefined || rankB !== undefined) {
+      if (rankA === undefined) return 1;
+      if (rankB === undefined) return -1;
+      if (rankA !== rankB) return rankA - rankB;
+    }
+    return displayA.localeCompare(displayB);
+  };
 }
 
 function getItemValues(rawValue) {

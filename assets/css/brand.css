@@ -78,6 +78,47 @@ body {
   gap: 16px;
 }
 
+/* Release flag and feedback link above the title */
+.database-hero .hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+
+.database-hero .release-flag {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 100px;
+  padding: 4px 14px;
+  background: var(--sf-gold);
+  color: var(--sf-navy);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.database-hero .feedback-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  min-height: 44px;
+  border-radius: 100px;
+  padding: 8px 22px;
+  background: var(--sf-blue);
+  color: #ffffff;
+  font-weight: 500;
+  text-decoration: none;
+  transition: background 0.2s;
+}
+
+.database-hero .feedback-btn:hover,
+.database-hero .feedback-btn:focus-visible {
+  background: var(--sf-navy);
+  color: #ffffff;
+}
+
 .database-hero .hero-title {
   font-family: var(--heading-font);
   font-weight: 800;
